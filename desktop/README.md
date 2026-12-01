@@ -204,3 +204,19 @@ falls back to ONNXRuntime.
 - **Model load crashes quickly after launch**  
   Verify selected model variant files exist under `desktop/data/models` and
   are non-empty.
+
+### Installer runtime selection
+
+`install_reqs.bat` changes to the desktop directory, uses its local `.venv`
+regardless of any active shell environment, and exits nonzero if installation fails. Use
+`start_launcher.bat` afterwards so the same interpreter runs the app.
+
+Core requirements select DirectML on Windows and CPU ONNX Runtime elsewhere.
+Do not install `onnxruntime`, `onnxruntime-directml`, and `onnxruntime-openvino`
+together: they overwrite the same Python module. Test an alternative provider
+in its own environment instead of layering it over the default installation.
+
+The core MediaPipe pin requires protobuf below 4; the default environment pins
+protobuf 3.20.3 and a single opencv-contrib-python distribution compatible with
+MediaPipe. Windows dependency resolution was checked for Python 3.10; an actual
+Windows launcher and EXE run still requires a Windows machine.

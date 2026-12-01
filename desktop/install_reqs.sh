@@ -10,30 +10,22 @@ then
     exit 1
 fi
 
-# Ensure we install inside a virtual environment (avoids PEP 668 system Python errors)
-if [ -z "${VIRTUAL_ENV:-}" ]; then
-    if [ ! -d ".venv" ]; then
-        echo "🐍 Creating virtual environment in .venv..."
-        python3 -m venv .venv
-    fi
-    # shellcheck disable=SC1091
-    source .venv/bin/activate
+# Use the same local environment as start_launcher.sh, even from an active venv.
+if [ ! -x ".venv/bin/python" ]; then
+    python3 -m venv .venv
 fi
+# shellcheck disable=SC1091
+source .venv/bin/activate
 
 # Install UV
 python3 -m pip install --upgrade pip uv
 
 # Install dependencies using UV for speed
 echo "📦 Installing core dependencies..."
-uv pip install -r requirements/requirements.txt
+python3 -m uv pip install --python .venv/bin/python -r requirements/requirements.txt
 
-# NPU / Intel Optimization (OpenVINO)
-if [[ "$OSTYPE" == "linux-gnu"* ]]; then
-    echo "⚡ Adding OpenVINO support for Intel NPUs (Linux)..."
-    uv pip install "onnxruntime-openvino==1.18.0" || true
-elif [[ "$OSTYPE" == "darwin"* ]]; then
-    echo "🍎 Apple Silicon uses built-in CoreML EP from onnxruntime."
-fi
+# Core selects one ONNX Runtime provider. Installing OpenVINO over it silently
+# replaces the same Python module, so alternate providers need a separate venv.
 
 # PyTorch is deliberately not installed: the ONNX runtime does not need it.
 # Install requirements/requirements-torch.txt only for the legacy PyTorch poser.

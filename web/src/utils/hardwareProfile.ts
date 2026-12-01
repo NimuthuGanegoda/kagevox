@@ -161,7 +161,7 @@ export function resolvePerformanceBudget(
       springBoneStride: 2,
       oscilloscopeFps: 12,
       onnxLowMemory: true,
-      onnxLiveHop16k: 14400, // 900 ms hop @ 16 kHz prevents queue lag on 2-4 core CPUs
+      onnxLiveHop16k: 5120, // 320 ms capture budget; report overload instead of accumulating delay
     };
   }
 
@@ -177,7 +177,7 @@ export function resolvePerformanceBudget(
       springBoneStride: 1,
       oscilloscopeFps: 24,
       onnxLowMemory: hw.deviceMemoryGb !== null && hw.deviceMemoryGb <= 6,
-      onnxLiveHop16k: 11520,
+      onnxLiveHop16k: 2560,
     };
   }
 
@@ -192,6 +192,6 @@ export function resolvePerformanceBudget(
     springBoneStride: 1,
     oscilloscopeFps: 30,
     onnxLowMemory: false,
-    onnxLiveHop16k: 11520,
+    onnxLiveHop16k: 1280,
   };
 }

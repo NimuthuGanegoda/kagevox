@@ -134,7 +134,6 @@ import {
   UploadIcon,
   UserIcon,
   VideoIcon,
-  WaveIcon,
   XIcon,
 } from './components/Icons';
 import { drawCharacter, drawHUD, drawOverlays } from './character/canvas2d';
@@ -311,11 +310,11 @@ function App() {
   const [theme, setTheme] = useState<Theme>('dark');
   const [viewMode, setViewMode] = useState<ViewMode>('studio');
   const [leftTab, setLeftTab] = useState<LeftTabId>('cast');
-  const [avatarMode, setAvatarMode] = useState<AvatarMode>('png');
+  const [avatarMode, setAvatarMode] = useState<AvatarMode>(urlConfig.avatarPreset ? 'png' : 'live2d');
   const [appearance, setAppearance] = useState<AvatarAppearance>(
     () => AVATAR_PRESETS[initialPersona.avatarPresetId],
   );
-  const [linkAvatarAndVoice, setLinkAvatarAndVoice] = useState<boolean>(true);
+  const [linkAvatarAndVoice, setLinkAvatarAndVoice] = useState<boolean>(false);
   const [activePersonaId, setActivePersonaId] = useState<string | null>(initialPersona.id);
   const [activeVrmId, setActiveVrmId] = useState<string | null>(null);
   const [vrmModelName, setVrmModelName] = useState<string | null>(null);
@@ -409,7 +408,7 @@ function App() {
   const voice = useVoiceStudio({
     initialOnnxModelId: initialPersona.onnxModelId,
     initialOnnxTune: initialPersona.recommendedPitch,
-    initialDspPresetId: initialPersona.dspPresetId,
+    initialDspPresetId: 'studio-clean',
     initialServerSampleId: initialPersona.serverSampleId,
     lowSpecMode: perfBudget.isLowSpec,
     onnxLowMemory: perfBudget.onnxLowMemory,
@@ -1172,7 +1171,13 @@ function App() {
         }
       }
 
-      // Default boot: display authentic 2.5D portrait immediately (fast & Eco-friendly), or load 3D VRM when in VRM mode
+      // Default studio is a real bundled Cubism rig, not a simulated portrait.
+      if (!cancelled && !urlConfig.avatarPreset && avatarModeRef.current === 'live2d') {
+        const status = await activateBuiltInLive2d('l2d-camellya');
+        if (!cancelled && status === 'loaded') setActivePersonaId(null);
+        return;
+      }
+      // Honor an explicitly selected avatar route or restored user asset.
       if (!cancelled && avatarModeRef.current === 'vrm') {
         const status = await activateBuiltInVrm(
           initialPersona.vrmModelId,
@@ -1212,7 +1217,7 @@ function App() {
       renderer.destroy();
       l2dRenderer.destroy();
     };
-  }, [activateBuiltInVrm, activatePersonaPortrait, initialPersona, loadPngSpriteBlob, urlConfig.avatarPreset]);
+  }, [activateBuiltInLive2d, activateBuiltInVrm, activatePersonaPortrait, initialPersona, loadPngSpriteBlob, urlConfig.avatarPreset]);
 
   const loadCustomLive2dZipBytes = useCallback(
     async (zipBytes: Uint8Array, sourceName: string): Promise<boolean> => {
@@ -2073,7 +2078,7 @@ function App() {
       : avatarMode === 'vrm' && vrmModelName
         ? 'VRM 3D'
         : avatarMode === 'png'
-          ? 'Anime 2.5D'
+          ? 'Illustration'
           : 'Vector Rig';
 
   const activeAvatarName =
@@ -2265,25 +2270,7 @@ function App() {
               </button>
             )}
 
-            <button
-              type="button"
-              className={`kv-top-btn ${voice.telemetry.running || voice.clipPlaying || voice.onnxMicRecording || voice.onnxLiveStreaming ? 'live' : ''}`}
-              disabled={voice.mode === 'onnx' && voice.onnxBusy}
-              onClick={() => void voice.handleToggleStart()}
-            >
-              <WaveIcon size={13} />
-              <span>
-                {voice.telemetry.running
-                  ? 'Stop Voice'
-                  : voice.mode === 'onnx'
-                    ? voice.onnxLiveStreaming
-                      ? 'Stop Neural'
-                      : voice.onnxMicRecording
-                        ? 'Stop Rec'
-                        : 'Neural Voice'
-                    : 'Start Voice'}
-              </span>
-            </button>
+
 
             {stageRecorder.isRecording && (
               <button
@@ -2305,7 +2292,7 @@ function App() {
               onClick={handleToggleLowSpecMode}
               title={`Low-End PC Mode (${perfBudget.stageSizePx}px @ ${perfBudget.stageMaxFps} FPS · ${hardwareCaps.summary})`}
             >
-              <span>{perfBudget.isLowSpec ? 'Low-End ON' : 'Low-End PC'}</span>
+              <span>{perfBudget.isLowSpec ? 'Eco mode' : 'Full quality'}</span>
             </button>
             <span className="kv-fps-chip mono hide-md">
               {vtuber.isLoaded ? `${vtuber.fps} FPS` : `${perfBudget.stageSizePx}p`}
@@ -2326,18 +2313,9 @@ function App() {
               title="OBS Studio, Virtual Mic & Discord Guide"
             >
               <HelpCircleIcon size={13} />
-              <span className="hide-sm">OBS</span>
+              <span className="hide-sm">Help</span>
             </button>
-            <a
-              className="kv-top-btn hide-md"
-              href="https://github.com/NimuthuGanegoda/kagevox/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Download Windows Desktop & Server EXEs"
-            >
-              <DownloadIcon size={13} />
-              <span>EXEs</span>
-            </a>
+
           </div>
         </header>
       )}
@@ -3113,6 +3091,7 @@ function App() {
           onDragLeave={handleStageDragLeave}
           onDrop={handleStageDrop}
         >
+          {!cleanMode && viewMode === 'studio' && <div className="studio-stage-heading"><span className="studio-eyebrow">KAGEVOX STUDIO</span><h1>A stage of your own.</h1><p>Choose an avatar. Find your sound.</p></div>}
           {cleanMode && (
             <button type="button" className="kv-exit-clean" onClick={() => setCleanMode(false)}>
               <EyeIcon size={14} />
@@ -3312,44 +3291,6 @@ function App() {
                 >
                   {audioLipSync.enabled ? <MicIcon size={14} /> : <MicOffIcon size={14} />}
                   <span>Mic</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`kv-dock-btn ${
-                    voice.telemetry.running && voice.source === 'sample' ? 'active' : ''
-                  }`}
-                  onClick={() => {
-                    physicsControllerRef.current.triggerMotion('nod');
-                    void voice.handleQuickTestVoice();
-                  }}
-                  title="Zero-Mic Live Demo: Play character voice + real-time lip-sync & physics"
-                >
-                  <WaveIcon size={14} />
-                  <span>
-                    {voice.telemetry.running && voice.source === 'sample' ? 'Stop' : 'Demo'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="kv-dock-btn"
-                  onClick={() => physicsControllerRef.current.triggerMotion('wave')}
-                  title="Trigger Live Greeting Wave & Hair Physics (7)"
-                >
-                  <SparklesIcon size={13} />
-                  <span>Wave</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`kv-dock-btn ${trackingTuning.grooveMode ? 'active' : ''}`}
-                  onClick={() =>
-                    setTrackingTuning((prev) => ({ ...prev, grooveMode: !prev.grooveMode }))
-                  }
-                  title="Toggle Continuous Idol Groove Physics (G)"
-                >
-                  <span>Groove</span>
                 </button>
 
                 <span className="kv-dock-sep" aria-hidden="true" />

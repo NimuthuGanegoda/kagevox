@@ -1,71 +1,51 @@
-# KageVox — Unified AI VTuber & Neural Voice Studio
+# KageVox
 
-> **Project Overview:** **KageVox** unifies real-time **3D VRM, VTube Studio Live2D Cubism, 2.5D Anime Cast & PNGTuber** avatar tracking with **AI Neural Voice Conversion** (in-browser ONNX RVC, WSOLA AudioWorklet live DSP, and the local Windows/Linux PyTorch/DirectML/CUDA RVC v2 server) into **one unified repository and studio**.
+An avatar studio with microphone effects and experimental browser voice conversion.
+Choose an illustrated, Live2D, VRM, or procedural avatar; adjust your microphone
+sound; and record or capture the stage. The website does not require a personal
+server for live DSP effects or browser model inference.
 
-**Live Web Studio (Zero Install):** [https://nimuthuganegoda.github.io/kagevox/](https://nimuthuganegoda.github.io/kagevox/)
-**Developer Guide:** [README_dev.md](README_dev.md) · **Desktop VTuber Guide:** [desktop/README.md](desktop/README.md)
+[Web Studio](https://nimuthuganegoda.github.io/kagevox/) ·
+[Developer guide](README_dev.md) · [Desktop guide](desktop/README.md) ·
+[Audit findings](AUDIT.md)
 
----
+## Web workflows
 
-## Why KageVox?
+- **Live voice** offers continuous microphone effects or experimental neural ONNX
+  inference on the visitor's GPU through WebGPU, with CPU fallback. Neural models
+  run in a dedicated worker; the UI shows processing time and overload. Actual
+  model quality and end-to-end latency are not yet certified.
+- **Recording tools** uses Web RVC (automatic WebGPU/CPU) or RVC Web Runtime
+  (published CPU engine) to convert a recording. First-use model downloads are
+  large; these clip tools are distinct from the live microphone path.
+- **Avatar stage** starts with a real bundled Live2D Cubism rig and expressions.
+  Imported Live2D/VRM models and illustration previews are also available.
+- **Advanced voice tools** contains native server integration and detailed tuning.
+  Desktop integrations require their own runtimes, model files, and hardware.
 
-Running a live VTuber avatar and an AI voice changer used to mean juggling two separate apps, duplicate microphone captures, mismatched character setups, and tangled OBS audio/video routing. **KageVox** fuses both projects into a single studio with deep integration:
+Voice models and avatars are independent by default. Tokina Shigure,
+Tsukuyomi-chan, Kikoto, Amitaro, and JVNV are source voice identities; they are
+not checkpoints trained on Yae Miko, Hinata, Makima, or the other avatar artwork.
 
-- **Paired Anime Personas (3D VRM Avatar + Voice Sync):** Switching a persona updates your **real 3D rigged VRM VTuber model** (live blinking, eye gaze, MediaPipe + Kalidokit 3D head/neck/spine tracking, SpringBone hair physics, emotions, and real-time hair/eye/outfit cosplay styling — plus optional 2.5D portraits) **and** your **Voice Changer preset** (custom Live DSP AudioWorklet profile, verified Hugging Face Neural ONNX model, and exact Local AI Server RVC checkpoint) in one click. Toggle **Voice Linked** off anytime to mix and match freely.
-- **Converted-Voice Lip-Sync & HD Recording:** Your converted voice output (Live AudioWorklet DSP, Browser Neural ONNX playback, or Local AI Server Bridge) automatically drives the 3D VTuber's viseme lip-sync (`aa`/`ih`/`ou`/`ee`/`oh`) across **all three avatar renderers** (`VRM 3D`, `2.5D Art`, and `Vector`) and muxes directly into `1024×1024` `.webm` stage recordings—with zero double-microphone contention.
-- **Unified Web Studio (`web/` -> `docs/`):**
-  - **Studio View:** Clean 3-zone obsidian studio with Left Rail (`Cast` / `Look` / `Stage` / `Setup`), Center `1024×1024` 3D VRM stage + zero-overflow bottom dock, and Right Rail Live Voice Changer Rack with real-time Dry/Wet Oscilloscope and 1-click **Test** voice preview.
-  - **Voice Lab View:** Full-width Voice Changer rack (17 Live DSP presets including all 9 anime profiles, 9 verified zero-install Hugging Face Neural ONNX RVC v2 models, local AI Server Bridge, Soundboard, RVC `.zip` slot installer, and server-to-browser `.onnx` export) paired with a live floating **Mini Avatar PiP**.
-  - **OBS Ready:** Frameless **Pop-Out OBS Stage** (`KageVox — OBS Stage`), clean Browser Source URLs (`?clean=1&bg=green&avatar=yae-miko`), Chroma Key backdrops, 11 built-in CC0/VRoid 3D `.vrm` rigs, drag-and-drop `.vrm`/`.png` loading, and unified Avatar+Voice Scene Profiles.
-- **Unified Desktop & Local GPU Suite (`server/` + `desktop/`):**
-  - **Local AI Voice Server (`server/`):** Full PyTorch/ONNX/DirectML/CUDA real-time voice conversion (RVC v1/v2, MMVC, so-vits-svc, DDSP-SVC, Beatrice, LLVC) on `http://127.0.0.1:18888`, now also serving the unified **KageVox Web Studio directly at `http://127.0.0.1:18888/studio/`** (zero CORS flags required!).
-  - **EasyVtuber Desktop Engine (`desktop/`):** Local Talking Head Anime 3/4 + `ezvtuber-rt` (TensorRT / ONNX DirectML / OpenVINO / CUDA) with wxPython Studio Launcher GUI, VMC/iFacialMocap/OpenSeeFace/Webcam tracking, OBS Virtual Camera, Spout2, and MJPEG Live Receiver (`http://127.0.0.1:8000/`).
+**Model status:** the nine upstream ONNX candidates are previews. Actual model
+verification is currently blocked by weight-download access in the audit
+machine. None is certified as working by a successful HTTP link or mocked test.
+See [model validation](web/MODEL_VALIDATION.md) for the real-browser check and
+remaining limitations. Individual model and character terms still apply.
 
----
+## Models and dependencies
 
-## Model Hub — Fetch 3D Avatar Models & Neural Voice Models
-
-KageVox ships a one-stop **Model Hub** (left rail → **Models**) that downloads both
-halves of a stream-ready stack — rigged 3D avatars and neural voice models — with
-licences and credits attached to every entry.
-
-| Family | What you get | Targets |
-| :--- | :--- | :--- |
-| **3D Avatar Models** (`.vrm`) | 11 VRoid Studio / VRM 1.0 stream rigs (Sendagaya Shino & Shibu, Victoria Rubin, Vivi, Vita, Darkness Shibu, Sakurada Fumiriya, VRoid samples A/B/C, Seed-san). One click **Wear** swaps the live Three.js rig. | In-browser (Cache API) |
-| **Browser Neural Voices** (ONNX) | 9 RVC v2 voices that run fully offline in `onnxruntime-web` (Tokina Shigure, Tsukuyomi-chan, Kikoto Kurage, Kikoto Mahiro, Amitaro, JVNV F1/F2/M1/M2). | In-browser (Cache API) |
-| **Server RVC Voices** (`.zip` / `.pth` + `.index`) | 9 anime-character packs **plus Hololive-class talent voices** (Gawr Gura, Ceres Fauna) installed straight into the local Python AI server. | Local AI server |
-| **Neural TTS** (Piper) | 3 Piper voices (en_US `hfc_female`, `lessac`; en_GB `jenny_dioco`) with their JSON phoneme configs. | In-browser |
-| **Helper graphs** | ContentVec feature extractor + CREPE-tiny pitch tracker used by the in-browser RVC pipeline. | In-browser |
-
-Every row shows its size, sample rate, recommended pitch shift, licence, credit,
-and a live link-health check. The **Voice Models** tab adds search, category
-chips (Hololive-class / anime RVC / official character / TTS / helper) and a
-Hololive-only toggle.
-
-### Fetch from the command line (no browser)
-
-`scripts/fetch_models.mjs` reads the *same* catalog (`web/src/studio/modelCatalog.ts`)
-so the CLI and the UI can never drift apart.
+The model hub lists upstream assets and source terms. Models are downloaded
+separately, not bundled in this repository. The fetch CLI uses the same catalog:
 
 ```bash
-# See everything in the catalog (id · kind · size · name)
 node scripts/fetch_models.mjs --list
+node scripts/fetch_models.mjs --kind voice --target browser --check
+```
 
-| Persona | Series | Default 3D VRM Rig | Live DSP Voice | Browser Neural ONNX (HF) | Local Server RVC |
-| :--- | :--- | :--- | :---: | :--- | :--- |
-| **Yae Miko** | Genshin Impact | `Sendagaya Shino` (3D VRM + Fox Ears) | `+4.5 st` | `TokinaShigure_o` (40 kHz) | `YaeMiko_RVC` |
-| **Makima** | Chainsaw Man | `Sendagaya Shino` (3D VRM) | `+3.0 st` | `JVNV_F2_o` (40 kHz) | `Makima_RVC` |
-| **Power** | Chainsaw Man | `Sendagaya Shino` (3D VRM + Horns) | `+6.0 st` | `KikotoMahiro_o` (40 kHz) | `Power_RVC` |
-| **Hinata Hyuga** | Naruto | `Sendagaya Shino` (3D VRM) | `+5.0 st` | `Tsukuyomi-chan_o` (40 kHz) | `HinataHyuga_RVC` |
-| **Mikasa Ackerman** | Attack on Titan | `Sendagaya Shibu` (3D Bob VRM) | `+2.5 st` | `TokinaShigure_o` (40 kHz) | `MikasaAckerman_RVC` |
-| **Misa Amane** | Death Note | `Victoria Rubin` (3D Idol VRM) | `+6.5 st` | `Amitaro_o` (40 kHz) | `MisaAmane_RVC` |
-| **Raiden Shogun** | Genshin Impact | `Sendagaya Shino` (3D VRM) | `+2.0 st` | `JVNV_F2_o` (40 kHz) | `RaidenShogun_RVC` |
-| **Zenin Maki** | Jujutsu Kaisen | `Victoria Rubin` (3D VRM + Glasses) | `+3.5 st` | `KikotoMahiro_o` (40 kHz) | `ZeninMaki_RVC` |
-| **Gojo Satoru** | Jujutsu Kaisen | `VRoid Sample C` (3D Male VRM) | `-1.5 st` | `JVNV_M1_o` (40 kHz) | `GojoSatoru_RVC` |
-
-Plus **11 built-in CC0 / VRoid / VRM 1.0 3D avatar rigs**, **5 KageVox Studio Originals** (`Sakura`, `Kitsune`, `Neko`, `Cyber`, `Midnight`), and full custom `.vrm`, `.png/.webp`, `.onnx`, and RVC `.zip/.pth` support.
-
----
+The native Python server and EasyVtuber desktop renderer remain optional for the
+web demo. They need their own environments and do not gain WebGPU support from
+the website. For setup, use the developer and desktop guides linked above.
 
 ## Repository Layout
 

@@ -33,7 +33,7 @@ describe('hardwareProfile (Low-End PC detection & performance budgeting)', () =>
     expect(budget.cameraHeight).toBe(240);
     expect(budget.springBoneStride).toBe(2);
     expect(budget.onnxLowMemory).toBe(true);
-    expect(budget.onnxLiveHop16k).toBe(14400);
+    expect(budget.onnxLiveHop16k).toBe(5120);
   });
 
   it('selects Ultra tier on 8+ core machines with discrete GPUs and honors explicit overrides', () => {

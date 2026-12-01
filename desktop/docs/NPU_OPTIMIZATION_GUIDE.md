@@ -1,30 +1,25 @@
-# Intel NPU & Low-End PC Optimization Guide
+# Desktop acceleration and lower-power hardware
 
-This project is optimized to run smoothly on low-end "Potato PCs" and modern laptops with **Intel Core Ultra** processors (NPUs).
+The default installer selects one ONNX Runtime distribution: DirectML on Windows
+and CPU ONNX Runtime elsewhere. Provider availability depends on the installed
+runtime and graphics drivers. A provider being listed does not prove that a model
+runs successfully or meets a target frame rate.
 
-## 1. Intel NPU Acceleration (OpenVINO)
+## OpenVINO experiments
 
-If you have an Intel Core Ultra processor, you can offload the face tracking and animation to the built-in NPU. This saves battery and keeps your GPU free for gaming or streaming.
+Use a separate virtual environment for OpenVINO. Do not install
+onnxruntime-openvino over CPU or DirectML runtime packages; those distributions
+write the same Python module. The renderer recognizes OpenVINO when available,
+but its automatic device selection does not guarantee execution on an Intel NPU.
+Confirm the chosen device and timing on the target hardware.
 
-### How to Enable:
-1. Ensure you have the OpenVINO runtime installed:
-   ```bash
-   pip install onnxruntime-openvino
-   ```
-2. The launcher will automatically detect `OpenVINOExecutionProvider`.
-3. In the "Model Select" dropdown, choosing any **Half** precision model (e.g., `THA4 Half`) is recommended for the best NPU performance.
+## Practical tuning
 
-## 2. Low-End PC / Laptop Optimization
+Start with a model known to load on your provider and a low frame-rate target.
+Compare FP32 and FP16 on that machine: half precision can reduce memory use but
+is not universally supported or faster. RIFE interpolation adds model inference
+and memory costs; benchmark it instead of assuming it improves performance.
 
-If you are running on an older laptop or a PC without a dedicated GPU:
-
-- **Use "Half" Precision Models**: Always select "Half" (FP16) versions in the launcher. They are significantly faster and use less memory.
-- **Enable RIFE Frame Interpolation**: Select `x2_half` or `x3_half`. This allows the AI to generate fewer frames while your screen displays a smooth 60fps.
-- **Input Simplify**: Set this to "Higher" or "Highest". This increases the chance of hitting the "Smart Cache," which bypasses heavy GPU calculations when your face isn't moving much.
-- **RAM Cache**: Increase your RAM cache if you have 16GB+ of memory. This drastically reduces GPU load over time.
-
-## 3. DirectML for AMD/Intel GPUs
-
-For users with AMD Radeon or Intel Arc/Iris Xe graphics, the project uses **DirectML**. 
-- If you see visual artifacts (weird colors or distorted faces), try switching from **Half** to **Full** precision for that specific model.
-- Ensure your Windows Graphics drivers are updated to the latest version.
+Reduce output resolution or expensive options before increasing cache sizes.
+If artifacts appear, try the model's full-precision variant and check the provider
+and driver logs. Actual GPU/NPU performance was not verified in the Linux audit.

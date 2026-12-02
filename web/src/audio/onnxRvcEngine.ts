@@ -27,19 +27,19 @@ export type PitchMethod = "yin" | "crepe";
 export const CONTENTVEC_ONNX_URL =
   "https://huggingface.co/wok000/weights_gpl/resolve/main/content-vec/contentvec-f.onnx";
 export const CREPE_TINY_ONNX_URL = "https://huggingface.co/wok000/weights/resolve/main/crepe/onnx/tiny.onnx";
-const MODEL_CACHE_NAME = "vc-onnx-models-v2";
+const MODEL_CACHE_NAME = "vc-onnx-models-v3";
 
 /**
- * Verified HTTP-200 CORS-enabled HuggingFace RVC v2 ONNX voice models
- * downloadable directly by Chrome, Edge, and Firefox with zero Python server.
+ * Upstream HuggingFace RVC ONNX model candidates; execution must be verified per graph.
+ * Names identify the actual training voice, independently of any selected avatar.
  */
 export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   {
     id: "TokinaShigure_o",
-    name: "Yae Miko · Tokina Shigure (Velvety Alto)",
+    name: "Tokina Shigure",
     sampleRate: 40000,
     credit: "Tokina Shigure / wok000",
-    description: "55 MB · 40 kHz RVC v2 neural ONNX cool alto (Yae Miko)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/tokina_shigure/tokina_shigure_v2_40k_e100_simple.onnx",
     recommendedTune: 10,
@@ -47,10 +47,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "Tsukuyomi-chan_o",
-    name: "Hinata / Sakura · Tsukuyomi-chan (Gentle Anime)",
+    name: "Tsukuyomi-chan",
     sampleRate: 40000,
     credit: "Tsukuyomi-chan Project / wok000",
-    description: "55 MB · 40 kHz RVC v2 neural ONNX refined anime voice (Hinata / Sakura)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/tsukuyomi-chan/tsukuyomi_v2_40k_e100_simple.onnx",
     recommendedTune: 12,
@@ -58,10 +58,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "KikotoKurage_o",
-    name: "Mikasa / Cyber · Kikoto Kurage (Clear Alto)",
+    name: "Kikoto Kurage",
     sampleRate: 40000,
     credit: "Kikoto Kurage / wok000",
-    description: "55 MB · 40 kHz RVC v2 neural ONNX clear composed feminine voice (Mikasa / Cyber)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/kikoto_kurage/kikoto_kurage_v2_40k_e100_simple.onnx",
     recommendedTune: 10,
@@ -69,10 +69,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "KikotoMahiro_o",
-    name: "Power / Maki · Kikoto Mahiro (Sharp Energetic)",
+    name: "Kikoto Mahiro",
     sampleRate: 40000,
     credit: "Kikoto Mahiro / wok000",
-    description: "55 MB · 40 kHz RVC v2 neural ONNX crisp energetic anime voice (Power / Maki / Kitsune)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/kikoto_mahiro/kikoto_mahiro_v2_40k_simple.onnx",
     recommendedTune: 10,
@@ -80,10 +80,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "Amitaro_o",
-    name: "Misa / Neko · Amitaro (Bright Idol Soprano)",
+    name: "Amitaro",
     sampleRate: 40000,
     credit: "Amitaro's Voice Studio / wok000",
-    description: "55 MB · 40 kHz RVC v2 neural ONNX cute high soprano (Misa / Neko)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/amitaro/amitaro_v2_40k_e100_simple.onnx",
     recommendedTune: 12,
@@ -91,10 +91,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "JVNV_F1_o",
-    name: "Raiden Shogun · JVNV Female 1 (Resonant Alto)",
+    name: "JVNV Female 1",
     sampleRate: 40000,
     credit: "JVNV Corpus / wok000",
-    description: "110 MB · 40 kHz RVC v2 neural ONNX expressive Japanese female (Raiden Shogun)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_F1/JVNV_F1_20e_920s_best_epoch.onnx",
     recommendedTune: 10,
@@ -102,10 +102,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "JVNV_F2_o",
-    name: "Makima · JVNV Female 2 (Calm Mature)",
+    name: "JVNV Female 2",
     sampleRate: 40000,
     credit: "JVNV Corpus / wok000",
-    description: "110 MB · 40 kHz RVC v2 neural ONNX calm commanding female (Makima)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_F2/JVNV_F2_20e_1040s_best_epoch.onnx",
     recommendedTune: 8,
@@ -113,10 +113,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "JVNV_M1_o",
-    name: "Gojo Satoru · JVNV Male 1 (Natural Tenor)",
+    name: "JVNV Male 1",
     sampleRate: 40000,
     credit: "JVNV Corpus / wok000",
-    description: "110 MB · 40 kHz RVC v2 neural ONNX anime male tenor (Gojo Satoru)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_M1/JVNV_M1_100e_4600s.onnx",
     recommendedTune: 0,
@@ -124,10 +124,10 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
   },
   {
     id: "JVNV_M2_o",
-    name: "Midnight · JVNV Male 2 (Deep Baritone)",
+    name: "JVNV Male 2",
     sampleRate: 40000,
     credit: "JVNV Corpus / wok000",
-    description: "110 MB · 40 kHz RVC v2 neural ONNX deep baritone male (Midnight)",
+    description: "RVC ONNX voice model · 40 kHz · see source for usage terms",
     modelUrl:
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_M2/JVNV_M2_100e_4900s.onnx",
     recommendedTune: -3,
@@ -386,12 +386,16 @@ const createGaussianNoise = (length: number): Float32Array => {
 export const fetchCachedModelBuffer = async (
   rawUrlOrUrls: string | string[],
   onProgress?: (loadedBytes: number, totalBytes: number | null) => void,
+  signal?: AbortSignal,
 ): Promise<ArrayBuffer> => {
+  signal?.throwIfAborted();
   const urls = (Array.isArray(rawUrlOrUrls) ? rawUrlOrUrls : [rawUrlOrUrls]).map(assertHttpsModelUrl);
   if (urls.length === 0) {
     throw new Error("No model URL provided.");
   }
-  const cacheKey = urls[0]!;
+  const cacheUrl = new URL(urls[0]!);
+  if (urls.length > 1) cacheUrl.searchParams.set("kagevox-parts", JSON.stringify(urls));
+  const cacheKey = cacheUrl.href;
   if (typeof caches !== "undefined") {
     try {
       const cache = await caches.open(MODEL_CACHE_NAME);
@@ -414,9 +418,19 @@ export const fetchCachedModelBuffer = async (
 
   for (let pIdx = 0; pIdx < urls.length; pIdx++) {
     const url = urls[pIdx]!;
-    const res = await fetch(url);
+    let res: Response;
+    try {
+      res = await fetch(url, { signal });
+    } catch {
+      signal?.throwIfAborted();
+      throw new Error("Could not download the voice model. Check your connection or upload a local model in Model & engine options.");
+    }
     if (!res.ok) {
       throw new Error(`Failed downloading ONNX weights (${res.status}) from ${url}`);
+    }
+    const contentType = res.headers.get("Content-Type") ?? "";
+    if (/text\/html|application\/json/i.test(contentType)) {
+      throw new Error("The model host returned a page instead of ONNX weights. Use a direct model download or upload a local file.");
     }
     const lenHdr = res.headers.get("Content-Length");
     const partTotal = lenHdr && /^\d+$/.test(lenHdr) ? Number(lenHdr) : null;
@@ -454,6 +468,7 @@ export const fetchCachedModelBuffer = async (
     }
   }
 
+  if (cumulativeLoaded === 0) throw new Error("The downloaded voice model is empty.");
   const merged = new Uint8Array(cumulativeLoaded);
   let writeOffset = 0;
   for (const part of partBuffers) {

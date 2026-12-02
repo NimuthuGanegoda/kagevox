@@ -162,7 +162,7 @@ real-GPU latency must be validated on their respective machines.
 
 ## Community browser voice engines
 
-Open **Browser Neural → Community voice engines** to convert a recording with
+Open **Voice studio → Recording tools** to convert a recording with
 either integrated project. This workflow needs no personal server or cloud GPU.
 
 - **Web RVC**: vendored MIT engine from `ouor/rvc-webgpu`, pinned revision in
@@ -194,3 +194,39 @@ Validation: adapter tests cover planning/download selection, sample-rate setup,
 pitch forwarding, output WAVs, failures and worker cleanup. Actual model
 conversion requires the upstream weights and a compatible client; mocked adapter
 tests do not establish audio quality or GPU latency.
+
+## Focused web studio and model validation
+
+The main web workspace now separates **Live voice** from **Recording tools**.
+Native server tools and detailed tuning are behind Advanced voice tools; Windows
+installer promotions and the unrelated Live2D list are removed from the default
+workspace. Avatar/voice pairing is off by default. The voice catalog names refer
+to the actual upstream models, not the selected anime artwork.
+
+See [browser model validation](web/MODEL_VALIDATION.md) for actual test results
+and `npm run verify:voices`. None of the nine neural candidates is certified as
+working yet: this environment blocks the weight downloads before inference.
+
+## Continuous browser voice path
+
+The primary **Live voice** panel supports neural ONNX and microphone effects.
+Neural model sessions run in a dedicated worker; capture uses AudioWorklet when
+available, with ScriptProcessor as a compatibility fallback. The live path reuses
+loaded ContentVec/RVC sessions and processes rolling windows continuously rather
+than waiting for a phrase to finish. Recording tools retain the Web RVC / RVC Web
+Runtime clip workflows; those tools are not relabeled as streaming inference.
+
+Capture buffers are selectable at 80/160/320 ms. These are **buffer durations**,
+not measured end-to-end latency. The UI reports model-processing time, an estimated
+pipeline delay, and overload when processing exceeds the capture budget. It drops
+stale queued input rather than growing delay indefinitely. Smaller windows may
+reduce quality or exceed device capacity; actual model audio and GPU speed still
+require downloaded weights and a compatible GPU. No Voicemod-level latency or
+voice quality is certified by the current tests.
+
+Default VTubing now loads a real bundled Cubism model with expressions. Uploaded
+VTube Studio ZIPs/folders and saved user assets remain supported. Camera tracking
+needs the MediaPipe model downloads from storage.googleapis.com. Browser audio
+feeds avatar lip-sync and stage recording; a website cannot install a system-wide
+virtual microphone for Discord. Use browser-tab audio capture or an explicitly
+installed native audio route for that integration.

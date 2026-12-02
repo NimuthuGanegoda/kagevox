@@ -1,4 +1,3 @@
-import { VOICE_PRESETS } from '../audio/dspCore';
 import { CHARACTER_PERSONAS, type CharacterPersona } from '../studio/characterPersonas';
 import {
   BUILTIN_LIVE2D_MODELS,
@@ -70,7 +69,6 @@ export function PersonasPanel({
   const activePersona =
     CHARACTER_PERSONAS.find((p) => p.id === activePersonaId) ?? animePersonas[0]!;
   const activeLive2d = BUILTIN_LIVE2D_MODELS.find((m) => m.id === activeLive2dId);
-  const activeDsp = VOICE_PRESETS.find((p) => p.id === activePersona.dspPresetId);
   const physicsStrength = trackingTuning.physicsStrength ?? 1.25;
   const windStrength = trackingTuning.windStrength ?? 0.35;
   const grooveMode = trackingTuning.grooveMode ?? false;
@@ -79,7 +77,7 @@ export function PersonasPanel({
     <div className="kv-panel">
       {/* Quick Render Engine Switch */}
       <div className="kv-section">
-        <span className="kv-label">Avatar Rig</span>
+        <div className="studio-panel-heading"><div><span className="studio-eyebrow">MAKE IT YOURS</span><h2>Choose your avatar</h2></div></div>
         <div className="kv-seg subtle" role="group" aria-label="Stage render mode">
           <button
             type="button"
@@ -88,7 +86,7 @@ export function PersonasPanel({
             title="Illustrated 2.5D Anime Character Rig"
           >
             <UserIcon size={11} />
-            <span>2.5D Art</span>
+            <span>Illustration</span>
           </button>
           <button
             type="button"
@@ -121,17 +119,17 @@ export function PersonasPanel({
       </div>
 
       {/* ANIME CAST: Real Illustrated Character Art + Paired Voice */}
-      <div className="kv-section">
+      {avatarMode !== 'live2d' && <div className="kv-section">
         <div className="kv-section-head">
-          <span className="kv-label">Anime Cast ({animePersonas.length})</span>
+          <span className="kv-label">Illustration avatars ({animePersonas.length})</span>
           <button
             type="button"
             className={`kv-pill-toggle ${linkAvatarAndVoice ? 'on' : ''}`}
             onClick={() => onToggleLink(!linkAvatarAndVoice)}
-            title="Auto-sync paired KageVox AI voice model when switching characters"
+            title="Optionally link avatar selection to a voice preset; this does not train or verify a voice"
           >
             {linkAvatarAndVoice ? <LinkIcon size={11} /> : <UnlinkIcon size={11} />}
-            <span>{linkAvatarAndVoice ? 'Voice Linked' : 'Unlinked'}</span>
+            <span>{linkAvatarAndVoice ? 'Pair voice: on' : 'Pair voice: off'}</span>
           </button>
         </div>
 
@@ -147,13 +145,13 @@ export function PersonasPanel({
                 className={`kv-cast-tile ${isActive ? 'active' : ''}`}
                 style={{ '--char-accent': persona.accentHex } as React.CSSProperties}
                 onClick={() => onSelectPersona(persona)}
-                title={`${persona.name} (${persona.series}) — Illustrated 2.5D Rig + paired voice`}
+                title={`${persona.name} (${persona.series}) — Illustrated avatar preview`}
               >
                 <div className="kv-cast-portrait">
                   {persona.portraitUrl && (
                     <img src={persona.portraitUrl} alt={persona.name} loading="lazy" />
                   )}
-                  <span className="kv-cast-pitch mono">2.5D</span>
+
                 </div>
                 <div className="kv-cast-caption">
                   <span className="kv-cast-name">{persona.shortName}</span>
@@ -163,16 +161,19 @@ export function PersonasPanel({
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* VTUBE STUDIO / LIVE2D CUBISM RIGS */}
-      <div className="kv-section">
+      {avatarMode === 'live2d' && <div className="kv-section">
         <div className="kv-section-head">
           <span className="kv-label">
             VTube Studio · Live2D ({BUILTIN_LIVE2D_MODELS.length})
           </span>
           <span className="kv-tag mono">.moc3</span>
         </div>
+        <label className="studio-field">Live2D model<select aria-label="Live2D avatar" value={activeLive2dId ?? ''} onChange={event => { const model = BUILTIN_LIVE2D_MODELS.find(entry => entry.id === event.target.value); if (model) onSelectBuiltInLive2d(model); }}><option value="" disabled>{live2dModelName ?? 'Choose an avatar'}</option>{BUILTIN_LIVE2D_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
+        <p className="studio-footnote">{activeLive2d?.archetype ?? 'Use a bundled rig or import your own VTube Studio model.'}</p>
+        <details className="studio-avatar-options"><summary>Browse avatar library</summary>
         <div className="kv-model-grid cols-2">
           {BUILTIN_LIVE2D_MODELS.map((model) => {
             const isLive2dSelected = avatarMode === 'live2d' && activeLive2dId === model.id;
@@ -195,7 +196,8 @@ export function PersonasPanel({
             );
           })}
         </div>
-      </div>
+        </details>
+      </div>}
 
       {/* Active Live2D Expressions (shown automatically when a Live2D model has .exp3.json expressions) */}
       {avatarMode === 'live2d' && live2dExpressions.length > 0 && (
@@ -251,9 +253,6 @@ export function PersonasPanel({
                   }`}
             </span>
           </div>
-          <span className="kv-tag mono">
-            {activeDsp?.badge ?? `${activePersona.recommendedPitch} st`}
-          </span>
         </div>
         <p className="kv-active-tagline">
           {live2dLoadingLabel ??
@@ -265,8 +264,8 @@ export function PersonasPanel({
       </div>
 
       {/* Quick Bring-Your-Own Model Actions */}
-      <div className="kv-section">
-        <span className="kv-label">Import Custom Model (or Drop on Stage)</span>
+      <details className="studio-avatar-options">
+        <summary>Import your own avatar</summary>
         <div className="kv-grid-2">
           <button
             type="button"
@@ -295,8 +294,9 @@ export function PersonasPanel({
             <span>2D PNG / WebP</span>
           </button>
         </div>
-      </div>
+      </details>
 
+      <details className="studio-avatar-options"><summary>Motion &amp; fine tuning</summary>
       {/* Quick Motion Emotes & Spring Physics */}
       <div className="kv-section">
         <div className="kv-section-head">
@@ -399,6 +399,7 @@ export function PersonasPanel({
           </div>
         </div>
       )}
+      </details>
     </div>
   );
 }

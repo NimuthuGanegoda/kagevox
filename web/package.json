@@ -17,7 +17,10 @@
     "predev": "npm run build:engines",
     "prebuild": "npm run build:engines",
     "pretypecheck": "npm run build:engines",
-    "pretest": "npm run build:engines"
+    "pretest": "npm run build:engines",
+    "verify:voices": "node scripts/verify-voices.mjs",
+    "smoke:studio": "node scripts/smoke-studio.mjs",
+    "smoke:live": "node scripts/smoke-live-audio.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
@@ -42,6 +45,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.14.0",
+    "playwright-core": "1.65.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.73.0",
     "vite": "^8.3.8",

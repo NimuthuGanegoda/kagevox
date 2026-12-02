@@ -1,0 +1,327 @@
+import { useEffect, useRef, useState } from "react";
+import { VOICE_PRESETS } from "../audio/dspCore";
+import type { VoiceStudioApi } from "../hooks/useVoiceStudio";
+import { BROWSER_ONNX_MODELS } from "../audio/onnxRvcEngine";
+import { CommunityRvcPanel } from "./CommunityRvcPanel";
+
+interface Props {
+  voice: VoiceStudioApi;
+  advanced: React.ReactNode;
+}
+
+/** The everyday workflow; experimental/native controls stay behind an explicit disclosure. */
+export function FocusedVoicePanel({ voice, advanced }: Props) {
+  const [tab, setTab] = useState<"live" | "clip">("live");
+  const [liveMode, setLiveMode] = useState<"browser" | "onnx">("onnx");
+  const startPending = useRef(false);
+  useEffect(() => {
+    if (
+      startPending.current &&
+      voice.mode === liveMode &&
+      voice.source === "mic"
+    ) {
+      startPending.current = false;
+      void voice.handleToggleStart();
+    }
+  }, [voice, liveMode]);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const running = voice.telemetry.running || voice.clipPlaying;
+  const neural = liveMode === "onnx";
+  const presets = VOICE_PRESETS.filter((p) =>
+    [
+      "bypass",
+      "natural-fem",
+      "velvet-alto",
+      "deep-baritone",
+      "studio-clean",
+    ].includes(p.id),
+  );
+  const available = presets.length
+    ? presets
+    : VOICE_PRESETS.filter((p) => !p.id.includes("anime")).slice(-5);
+  return (
+    <section className="studio-voice" aria-label="Voice studio">
+      <header className="studio-panel-heading">
+        <div>
+          <span className="studio-eyebrow">YOUR SOUND</span>
+          <h2>Voice studio</h2>
+        </div>
+        <span className={`studio-status ${running ? "live" : ""}`}>
+          {running ? "Live" : "Ready"}
+        </span>
+      </header>
+      <div
+        className="studio-mode-tabs"
+        role="tablist"
+        aria-label="Voice workflow"
+      >
+        <button
+          role="tab"
+          aria-selected={tab === "live"}
+          onClick={() => setTab("live")}
+        >
+          Live voice
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === "clip"}
+          onClick={() => setTab("clip")}
+        >
+          Recording tools
+        </button>
+      </div>
+      {voice.errorMsg && (
+        <p role="alert" className="studio-error">
+          {voice.errorMsg}
+          <button
+            onClick={() => voice.setErrorMsg(null)}
+            aria-label="Dismiss voice error"
+          >
+            ×
+          </button>
+        </p>
+      )}
+      <div className="studio-voice-body" hidden={tab !== "live"}>
+        <p className="studio-description">
+          Continuous microphone processing, connected to your avatar.
+        </p>
+        <label className="studio-field">
+          Live processor
+          <select
+            aria-label="Live processor"
+            value={liveMode}
+            disabled={running || voice.onnxBusy}
+            onChange={(event) =>
+              setLiveMode(event.target.value as "browser" | "onnx")
+            }
+          >
+            <option value="onnx">Neural voice · WebGPU / CPU fallback</option>
+            <option value="browser">Microphone effects · AudioWorklet</option>
+          </select>
+        </label>
+        {neural ? (
+          <>
+            <label className="studio-field">
+              Voice model
+              <select
+                aria-label="Live voice model"
+                value={voice.onnxCustomName ? "__custom" : voice.selectedOnnxId}
+                disabled={running || voice.onnxBusy}
+                onChange={(event) =>
+                  event.target.value !== "__custom" &&
+                  voice.selectOnnxModel(event.target.value)
+                }
+              >
+                {voice.onnxCustomName && (
+                  <option value="__custom">
+                    Custom: {voice.onnxCustomName}
+                  </option>
+                )}
+                {BROWSER_ONNX_MODELS.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="studio-footnote">
+              First use downloads model weights. GPU speed and model
+              compatibility must be checked on this device.
+            </p>
+            <label className="studio-field">
+              Capture buffer
+              <select
+                aria-label="Neural capture buffer"
+                value={voice.neuralBufferMs}
+                disabled={running || voice.onnxBusy}
+                onChange={(event) =>
+                  voice.setNeuralBufferMs(Number(event.target.value))
+                }
+              >
+                <option value={80}>80 ms · lower buffer</option>
+                <option value={160}>160 ms · balanced</option>
+                <option value={320}>320 ms · slower hardware</option>
+              </select>
+            </label>
+            <details className="studio-conversion-options">
+              <summary>Use local ONNX weights</summary>
+              <label className="studio-field">
+                Voice model
+                <input
+                  aria-label="Local live voice model"
+                  type="file"
+                  accept=".onnx"
+                  disabled={running || voice.onnxBusy}
+                  onChange={(event) =>
+                    void voice.handleLoadLocalOnnxVoice(event)
+                  }
+                />
+              </label>
+              <label className="studio-field">
+                ContentVec encoder
+                <input
+                  aria-label="Local ContentVec encoder"
+                  type="file"
+                  accept=".onnx"
+                  disabled={running || voice.onnxBusy}
+                  onChange={(event) =>
+                    void voice.handleLoadLocalOnnxEncoder(event)
+                  }
+                />
+              </label>
+              {voice.onnxCustomName && (
+                <p className="studio-footnote">
+                  Loaded: {voice.onnxCustomName}
+                </p>
+              )}
+            </details>
+          </>
+        ) : (
+          <>
+            {" "}
+            <label className="studio-field">
+              Voice effect
+              <select
+                aria-label="Voice effect"
+                value={voice.activePresetId}
+                onChange={(e) => {
+                  voice.applyPreset(e.target.value);
+                  voice.setInputVoiceProfile("manual");
+                }}
+              >
+                {!available.some((p) => p.id === voice.activePresetId) && (
+                  <option value={voice.activePresetId}>Current effect</option>
+                )}
+                {available.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+        <label className="studio-field">
+          Microphone
+          <select
+            aria-label="Microphone"
+            value={voice.selectedMicId}
+            onChange={(e) => voice.setSelectedMicId(e.target.value)}
+          >
+            <option value="">System default</option>
+            {voice.mics
+              .filter((m) => m.deviceId !== "")
+              .map((m, i) => (
+                <option key={m.deviceId} value={m.deviceId}>
+                  {m.label || `Microphone ${i + 1}`}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label className="studio-field">
+          Pitch{" "}
+          <span>
+            {(neural ? voice.onnxTune : voice.params.semitones) > 0 ? "+" : ""}
+            {neural ? voice.onnxTune : voice.params.semitones} st
+          </span>
+          <input
+            aria-label="Voice pitch"
+            type="range"
+            min={-12}
+            max={12}
+            step={0.5}
+            value={neural ? voice.onnxTune : voice.params.semitones}
+            onChange={(e) => {
+              voice.setInputVoiceProfile("manual");
+              if (neural) voice.setOnnxTune(Number(e.target.value));
+              else voice.updateParams({ semitones: Number(e.target.value) });
+            }}
+          />
+        </label>
+        <button
+          className={`studio-primary ${running ? "stop" : ""}`}
+          disabled={voice.onnxBusy}
+          onClick={() => {
+            if (running) {
+              void voice.handleToggleStart();
+              return;
+            }
+            if (voice.mode === liveMode && voice.source === "mic") {
+              void voice.handleToggleStart();
+              return;
+            }
+            startPending.current = true;
+            voice.setMode(liveMode);
+            voice.handleSourceSwitch("mic");
+          }}
+        >
+          {voice.onnxBusy
+            ? "Preparing voice model…"
+            : running
+              ? "Stop voice"
+              : "Start microphone"}
+        </button>
+        {voice.onnxBusy && (
+          <button
+            type="button"
+            className="studio-advanced-toggle"
+            onClick={voice.cancelNeuralPreparation}
+          >
+            Cancel preparation
+          </button>
+        )}
+        <label className="studio-check">
+          <input
+            type="checkbox"
+            checked={voice.monitorEnabled}
+            onChange={(e) => voice.setMonitor(e.target.checked)}
+          />
+          Hear my voice <span>Use headphones</span>
+        </label>
+        <p className="studio-footnote">
+          {neural
+            ? voice.onnxStatus
+            : "Microphone effects change pitch and tone; they are not a trained voice model."}
+        </p>
+        {neural && voice.telemetry.neuralProcessingMs !== undefined && (
+          <div className="studio-model-note">
+            <span>
+              Processing: {voice.telemetry.neuralProcessingMs} ms · Capture:{" "}
+              {voice.telemetry.neuralBufferMs} ms
+            </span>
+            <span>
+              Estimated pipeline delay: {voice.telemetry.latencyMs} ms
+            </span>
+            {voice.telemetry.neuralOverloaded && (
+              <strong role="status">
+                Processing cannot keep up. Try a smaller model or microphone
+                effects.
+              </strong>
+            )}
+          </div>
+        )}
+        {voice.telemetry.neuralError && (
+          <p className="studio-error" role="alert">
+            Neural stream stopped: {voice.telemetry.neuralError}
+          </p>
+        )}
+        <p className="studio-footnote">
+          Processed audio feeds avatar lip-sync and stage recording. For
+          Discord, share browser-tab audio or use a native virtual-audio device.
+        </p>
+      </div>
+      <div hidden={tab !== "clip"}>
+        <CommunityRvcPanel open />
+      </div>
+      <button
+        className="studio-advanced-toggle"
+        aria-expanded={showAdvanced}
+        onClick={() => setShowAdvanced(!showAdvanced)}
+      >
+        {showAdvanced ? "Hide advanced tools" : "Advanced voice tools"}
+        <span>{showAdvanced ? "−" : "+"}</span>
+      </button>
+      {showAdvanced && <div className="studio-advanced">{advanced}</div>}
+    </section>
+  );
+}

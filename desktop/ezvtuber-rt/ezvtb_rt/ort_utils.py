@@ -42,7 +42,7 @@ def createORTSession(model_path: str, device_id: int = 0):
     # 1. DirectML (Best for most Windows GPUs)
     if 'DmlExecutionProvider' in available_providers:
         providers.append('DmlExecutionProvider')
-        provider_options.append({'device_id': device_id, "execution_mode": "parallel", "arena_extend_strategy": "kSameAsRequested"})
+        provider_options.append({'device_id': device_id})
 
     # 2. OpenVINO (Intel GPUs/CPUs/NPUs - let OpenVINO auto-select instead of forcing NPU_FP16)
     if 'OpenVINOExecutionProvider' in available_providers:
@@ -59,7 +59,9 @@ def createORTSession(model_path: str, device_id: int = 0):
     provider_options.append({})
 
     options = ort.SessionOptions()
-    options.enable_mem_pattern = True
+    # DirectML does not support memory-pattern optimization; enabling it forces
+    # initialization to fail and silently selects the CPU fallback below.
+    options.enable_mem_pattern = 'DmlExecutionProvider' not in providers
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     options.enable_cpu_mem_arena = True

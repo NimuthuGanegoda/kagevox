@@ -1,4 +1,13 @@
 import {
+  NEURAL_CAPTURE_PROCESSOR,
+  NEURAL_CAPTURE_SOURCE,
+} from "./neuralCapture";
+import {
+  normalizeNeuralHop,
+  advanceNeuralContext,
+  prepareNeuralHop,
+} from "./liveNeural";
+import {
   DSPParams,
   InputVoiceProfile,
   VoiceProcessor,
@@ -12,7 +21,10 @@ import {
   resampleFloat32,
 } from "./dspCore";
 import { concatFloat32, encodeWav } from "./wavEncoder";
-import { WORKLET_PROCESSOR_NAME, createWorkletModuleUrl } from "./workletSource";
+import {
+  WORKLET_PROCESSOR_NAME,
+  createWorkletModuleUrl,
+} from "./workletSource";
 
 export type AudioSourceKind = "mic" | "sample" | "file";
 export type EngineMode = "onnx" | "browser" | "server";
@@ -30,7 +42,10 @@ export type OnnxLiveChunkResult = {
   appliedSemitones: number;
 };
 
-export type OnnxLiveConvertFn = (audio16k: Float32Array, sampleRate: number) => Promise<OnnxLiveChunkResult>;
+export type OnnxLiveConvertFn = (
+  audio16k: Float32Array,
+  sampleRate: number,
+) => Promise<OnnxLiveChunkResult>;
 
 export const extractMonoFloat32 = (buf: AudioBuffer): Float32Array => {
   if (buf.numberOfChannels === 1) {
@@ -56,8 +71,15 @@ export const estimateBufferSpeakerF0Hz = (buf: AudioBuffer): number | null => {
   const maxProbes = 28;
   const step = Math.max(winLen, Math.floor((mono.length - winLen) / maxProbes));
   const detected: number[] = [];
-  for (let pos = 0; pos + winLen <= mono.length && detected.length < maxProbes; pos += step) {
-    const f0 = detectVocalFundamentalHz(mono.subarray(pos, pos + winLen), buf.sampleRate);
+  for (
+    let pos = 0;
+    pos + winLen <= mono.length && detected.length < maxProbes;
+    pos += step
+  ) {
+    const f0 = detectVocalFundamentalHz(
+      mono.subarray(pos, pos + winLen),
+      buf.sampleRate,
+    );
     if (f0 !== null && f0 >= 65 && f0 <= 520) {
       detected.push(f0);
     }
@@ -109,12 +131,24 @@ export type TelemetrySnapshot = {
   sampleRate: number;
   latencyMs: number;
   serverRttMs: number | null;
-  engineKind: "AudioWorklet" | "ScriptProcessor" | "Neural ONNX Live" | "AI Server Bridge" | "Idle";
+  neuralProcessingMs?: number;
+  neuralBufferMs?: number;
+  neuralOverloaded?: boolean;
+  droppedNeuralChunks?: number;
+  neuralError?: string;
+  engineKind:
+    | "AudioWorklet"
+    | "ScriptProcessor"
+    | "Neural ONNX Live"
+    | "AI Server Bridge"
+    | "Idle";
   detectedF0Hz?: number | null;
   effectiveSemitones?: number;
 };
 
-export type ServerConvertFn = (pcm16Buffer: ArrayBuffer) => Promise<{ output: ArrayBuffer; rttMs: number }>;
+export type ServerConvertFn = (
+  pcm16Buffer: ArrayBuffer,
+) => Promise<{ output: ArrayBuffer; rttMs: number }>;
 
 const generateSynthesizedVocalSample = (sampleRate: number): AudioBuffer => {
   // 2.6 second natural-cadence vowel contour ("ah -> eh -> oo -> ah") synthesized cleanly via Web Audio math
@@ -130,7 +164,8 @@ const generateSynthesizedVocalSample = (sampleRate: number): AudioBuffer => {
     const phraseIdx = t < 0.75 ? 0 : t < 1.5 ? 1 : t < 2.2 ? 2 : 3;
     const localT = t % 0.75;
     const pause = localT > 0.62 ? 0 : Math.sin((localT / 0.62) * Math.PI);
-    const f0 = 132 + 16 * Math.sin(t * 2.4) + 3.2 * Math.sin(t * 32) - phraseIdx * 5;
+    const f0 =
+      132 + 16 * Math.sin(t * 2.4) + 3.2 * Math.sin(t * 32) - phraseIdx * 5;
     phase += (2 * Math.PI * f0) / sampleRate;
 
     let sample = 0;
@@ -198,15 +233,17 @@ export class BrowserVoiceEngine {
   private cachedSampleBuffer: AudioBuffer | null = null;
   private uploadedBuffer: AudioBuffer | null = null;
 
-  private onnxCaptureNode: ScriptProcessorNode | null = null;
+  private onnxCaptureNode: AudioNode | null = null;
   private onnxPlaybackBus: GainNode | null = null;
   private onnxZeroSink: GainNode | null = null;
   private onnxActiveSources: Set<AudioBufferSourceNode> = new Set();
+  private neuralWorkletLoadedCtx: AudioContext | null = null;
+  private onnxEpoch = 0;
   private onnxInFlight = false;
   private onnxNextPlayTime = 0;
   private onnxPrevTail: Float32Array | null = null;
   private onnxLiveConvertFn: OnnxLiveConvertFn | null = null;
-  private onnxLiveHop16k = 11520;
+  private onnxLiveHop16k = 2560;
 
   private pitchTrackerTimer: number | null = null;
   private pitchFrameBuf: Float32Array<ArrayBuffer> | null = null;
@@ -293,24 +330,53 @@ export class BrowserVoiceEngine {
     if (!ctx) return;
 
     if (this.workletNode) {
-      this.workletNode.parameters.get("semitones")?.setTargetAtTime(effectiveSt, ctx.currentTime, 0.035);
+      this.workletNode.parameters
+        .get("semitones")
+        ?.setTargetAtTime(effectiveSt, ctx.currentTime, 0.035);
     }
 
-    const eq = computeFormantCompensationDb(effectiveSt, this.params.formantShift);
+    const eq = computeFormantCompensationDb(
+      effectiveSt,
+      this.params.formantShift,
+    );
     const bypass = this.params.bypass;
     if (this.formantBodyNode) {
-      this.formantBodyNode.frequency.setTargetAtTime(eq.bodyFreq, ctx.currentTime, 0.03);
-      this.formantBodyNode.gain.setTargetAtTime(bypass ? 0 : eq.bodyDb, ctx.currentTime, 0.03);
+      this.formantBodyNode.frequency.setTargetAtTime(
+        eq.bodyFreq,
+        ctx.currentTime,
+        0.03,
+      );
+      this.formantBodyNode.gain.setTargetAtTime(
+        bypass ? 0 : eq.bodyDb,
+        ctx.currentTime,
+        0.03,
+      );
     }
     if (this.formantMidNode) {
-      this.formantMidNode.gain.setTargetAtTime(bypass ? 0 : eq.midDb, ctx.currentTime, 0.03);
+      this.formantMidNode.gain.setTargetAtTime(
+        bypass ? 0 : eq.midDb,
+        ctx.currentTime,
+        0.03,
+      );
     }
     if (this.deChipmunkNode) {
-      this.deChipmunkNode.frequency.setTargetAtTime(eq.deChipFreq, ctx.currentTime, 0.03);
-      this.deChipmunkNode.gain.setTargetAtTime(bypass ? 0 : eq.deChipDb, ctx.currentTime, 0.03);
+      this.deChipmunkNode.frequency.setTargetAtTime(
+        eq.deChipFreq,
+        ctx.currentTime,
+        0.03,
+      );
+      this.deChipmunkNode.gain.setTargetAtTime(
+        bypass ? 0 : eq.deChipDb,
+        ctx.currentTime,
+        0.03,
+      );
     }
     if (this.presenceNode) {
-      this.presenceNode.gain.setTargetAtTime(bypass ? 0 : this.params.presenceDb, ctx.currentTime, 0.025);
+      this.presenceNode.gain.setTargetAtTime(
+        bypass ? 0 : this.params.presenceDb,
+        ctx.currentTime,
+        0.025,
+      );
     }
   }
 
@@ -319,7 +385,10 @@ export class BrowserVoiceEngine {
    * outputAnalyser + monitorGainNode + MediaStreamDestinationNode so the VTuber avatar
    * lip-syncs live and stage recording captures the converted anime voice.
    */
-  async playConvertedClip(samples: Float32Array, sampleRate: number): Promise<void> {
+  async playConvertedClip(
+    samples: Float32Array,
+    sampleRate: number,
+  ): Promise<void> {
     this.stopConvertedClip();
     if (samples.length === 0) return;
 
@@ -337,16 +406,25 @@ export class BrowserVoiceEngine {
     }
     if (!this.monitorGainNode) {
       this.monitorGainNode = ctx.createGain();
-      this.monitorGainNode.gain.value = this.monitorEnabled ? this.monitorVolume : 0;
+      this.monitorGainNode.gain.value = this.monitorEnabled
+        ? this.monitorVolume
+        : 0;
       this.outputAnalyser.connect(this.monitorGainNode);
       this.monitorGainNode.connect(ctx.destination);
     }
-    if (!this.streamDestNode && typeof ctx.createMediaStreamDestination === "function") {
+    if (
+      !this.streamDestNode &&
+      typeof ctx.createMediaStreamDestination === "function"
+    ) {
       this.streamDestNode = ctx.createMediaStreamDestination();
       this.outputAnalyser.connect(this.streamDestNode);
     }
 
-    const buf = ctx.createBuffer(1, samples.length, clamp(Math.round(sampleRate), 8000, 96000));
+    const buf = ctx.createBuffer(
+      1,
+      samples.length,
+      clamp(Math.round(sampleRate), 8000, 96000),
+    );
     buf.getChannelData(0).set(samples);
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -397,15 +475,20 @@ export class BrowserVoiceEngine {
   }
 
   getOrCreateSampleBuffer(sampleRate = 48000): AudioBuffer {
-    if (!this.cachedSampleBuffer || this.cachedSampleBuffer.sampleRate !== sampleRate) {
+    if (
+      !this.cachedSampleBuffer ||
+      this.cachedSampleBuffer.sampleRate !== sampleRate
+    ) {
       this.cachedSampleBuffer = generateSynthesizedVocalSample(sampleRate);
     }
     return this.cachedSampleBuffer;
   }
 
-  async decodeUploadedFile(
-    file: File,
-  ): Promise<{ buffer: AudioBuffer; duration: number; detectedF0Hz: number | null }> {
+  async decodeUploadedFile(file: File): Promise<{
+    buffer: AudioBuffer;
+    duration: number;
+    detectedF0Hz: number | null;
+  }> {
     const ctx = this.ctx ?? new AudioContext();
     if (!this.ctx) {
       this.ctx = ctx;
@@ -444,7 +527,10 @@ export class BrowserVoiceEngine {
 
     if (this.workletNode) {
       const p = this.workletNode.parameters;
-      p.get("gateThresholdDb")?.setValueAtTime(next.gateThresholdDb, ctx.currentTime);
+      p.get("gateThresholdDb")?.setValueAtTime(
+        next.gateThresholdDb,
+        ctx.currentTime,
+      );
       p.get("robotMix")?.setValueAtTime(next.robotMix, ctx.currentTime);
       p.get("echoMix")?.setValueAtTime(next.echoMix, ctx.currentTime);
       p.get("wetMix")?.setValueAtTime(next.wetMix, ctx.currentTime);
@@ -454,23 +540,37 @@ export class BrowserVoiceEngine {
     }
 
     if (this.hpfNode) {
-      this.hpfNode.frequency.setTargetAtTime(next.bypass ? 10 : clamp(next.highpassHz, 20, 400), ctx.currentTime, 0.02);
+      this.hpfNode.frequency.setTargetAtTime(
+        next.bypass ? 10 : clamp(next.highpassHz, 20, 400),
+        ctx.currentTime,
+        0.02,
+      );
     }
     this.recomputeEffectivePitch();
     if (this.presenceNode) {
-      this.presenceNode.gain.setTargetAtTime(next.bypass ? 0 : next.presenceDb, ctx.currentTime, 0.02);
+      this.presenceNode.gain.setTargetAtTime(
+        next.bypass ? 0 : next.presenceDb,
+        ctx.currentTime,
+        0.02,
+      );
     }
   }
 
   startRecording(): void {
     this.recordedChunks = [];
     this.recording = true;
-    this.workletNode?.port.postMessage({ type: "set-recording", recording: true });
+    this.workletNode?.port.postMessage({
+      type: "set-recording",
+      recording: true,
+    });
   }
 
   stopRecording(): { blob: Blob; durationSec: number } | null {
     this.recording = false;
-    this.workletNode?.port.postMessage({ type: "set-recording", recording: false });
+    this.workletNode?.port.postMessage({
+      type: "set-recording",
+      recording: false,
+    });
     if (this.recordedChunks.length === 0 || !this.ctx) {
       return null;
     }
@@ -495,98 +595,115 @@ export class BrowserVoiceEngine {
     monitorVolume: number;
   }): Promise<void> {
     await this.stop();
-
-    this.currentMode = opts.mode;
-    this.currentSource = opts.source;
-    this.monitorEnabled = opts.monitorEnabled;
-    this.monitorVolume = clamp(opts.monitorVolume, 0, 1.5);
-    this.onnxLiveConvertFn = opts.onnxLiveConvert ?? null;
-    this.onnxLiveHop16k = opts.onnxLiveHop16k ?? 11520;
-    this.serverConvertFn = opts.serverConvert ?? null;
-    if (opts.autoPitch) {
-      this.autoPitch = { ...opts.autoPitch };
-    }
-    this.pitchHistoryHz = [];
-
-    if (!this.ctx || this.ctx.state === "closed") {
-      this.ctx = new AudioContext({ latencyHint: "interactive" });
-    }
-    if (this.ctx.state === "suspended") {
-      await this.ctx.resume();
-    }
-    const ctx = this.ctx;
-
-    this.inputAnalyser = ctx.createAnalyser();
-    this.inputAnalyser.fftSize = 2048;
-    this.outputAnalyser = ctx.createAnalyser();
-    this.outputAnalyser.fftSize = 1024;
-
-    this.monitorGainNode = ctx.createGain();
-    this.monitorGainNode.gain.value = this.monitorEnabled ? this.monitorVolume : 0;
-
-    if (typeof ctx.createMediaStreamDestination === "function") {
-      this.streamDestNode = ctx.createMediaStreamDestination();
-    }
-
-    if (this.currentSource === "mic") {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Microphone capture requires HTTPS or localhost.");
+    try {
+      this.currentMode = opts.mode;
+      this.currentSource = opts.source;
+      this.monitorEnabled = opts.monitorEnabled;
+      this.monitorVolume = clamp(opts.monitorVolume, 0, 1.5);
+      this.onnxLiveConvertFn = opts.onnxLiveConvert ?? null;
+      this.onnxLiveHop16k = opts.onnxLiveHop16k ?? 2560;
+      this.serverConvertFn = opts.serverConvert ?? null;
+      if (opts.autoPitch) {
+        this.autoPitch = { ...opts.autoPitch };
       }
-      this.micStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: opts.deviceId ? { exact: opts.deviceId } : undefined,
-          echoCancellation: opts.echoCancellation ?? true,
-          noiseSuppression: opts.noiseSuppression ?? false,
-          autoGainControl: false,
-          channelCount: 1,
-        },
-      });
-      this.sourceNode = ctx.createMediaStreamSource(this.micStream);
-    } else if (this.currentSource === "file") {
-      if (!this.uploadedBuffer) {
-        throw new Error("Please select an audio file first.");
+      this.pitchHistoryHz = [];
+
+      if (!this.ctx || this.ctx.state === "closed") {
+        this.ctx = new AudioContext({ latencyHint: "interactive" });
       }
-      const src = ctx.createBufferSource();
-      src.buffer = this.uploadedBuffer;
-      src.loop = true;
-      src.onended = () => this.onFileEnded?.();
-      this.fileSourceNode = src;
-      this.sourceNode = src;
-    } else {
-      if (!this.cachedSampleBuffer || this.cachedSampleBuffer.sampleRate !== ctx.sampleRate) {
-        this.cachedSampleBuffer = generateSynthesizedVocalSample(ctx.sampleRate);
+      if (this.ctx.state === "suspended") {
+        await this.ctx.resume();
       }
-      const src = ctx.createBufferSource();
-      src.buffer = this.cachedSampleBuffer;
-      src.loop = true;
-      this.fileSourceNode = src;
-      this.sourceNode = src;
+      const ctx = this.ctx;
+
+      this.inputAnalyser = ctx.createAnalyser();
+      this.inputAnalyser.fftSize = 2048;
+      this.outputAnalyser = ctx.createAnalyser();
+      this.outputAnalyser.fftSize = 1024;
+
+      this.monitorGainNode = ctx.createGain();
+      this.monitorGainNode.gain.value = this.monitorEnabled
+        ? this.monitorVolume
+        : 0;
+
+      if (typeof ctx.createMediaStreamDestination === "function") {
+        this.streamDestNode = ctx.createMediaStreamDestination();
+      }
+
+      if (this.currentSource === "mic") {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error("Microphone capture requires HTTPS or localhost.");
+        }
+        this.micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: opts.deviceId ? { exact: opts.deviceId } : undefined,
+            echoCancellation: opts.echoCancellation ?? true,
+            noiseSuppression: opts.noiseSuppression ?? false,
+            autoGainControl: false,
+            channelCount: 1,
+          },
+        });
+        this.sourceNode = ctx.createMediaStreamSource(this.micStream);
+      } else if (this.currentSource === "file") {
+        if (!this.uploadedBuffer) {
+          throw new Error("Please select an audio file first.");
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = this.uploadedBuffer;
+        src.loop = true;
+        src.onended = () => this.onFileEnded?.();
+        this.fileSourceNode = src;
+        this.sourceNode = src;
+      } else {
+        if (
+          !this.cachedSampleBuffer ||
+          this.cachedSampleBuffer.sampleRate !== ctx.sampleRate
+        ) {
+          this.cachedSampleBuffer = generateSynthesizedVocalSample(
+            ctx.sampleRate,
+          );
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = this.cachedSampleBuffer;
+        src.loop = true;
+        this.fileSourceNode = src;
+        this.sourceNode = src;
+      }
+
+      this.sourceNode.connect(this.inputAnalyser);
+
+      if (this.currentMode === "onnx" && this.onnxLiveConvertFn) {
+        await this.setupOnnxLiveStreamGraph(ctx);
+      } else if (this.currentMode === "server" && this.serverConvertFn) {
+        await this.setupServerBridgeGraph(ctx);
+      } else {
+        await this.setupBrowserDspGraph(ctx);
+      }
+
+      this.fileSourceNode?.start();
+      this.startPitchTrackerLoop(ctx);
+
+      const baseLatency =
+        ((ctx.baseLatency ?? 0.01) + (ctx.outputLatency ?? 0.01)) * 1000;
+      this.telemetry = {
+        ...this.telemetry,
+        running: true,
+        sampleRate: ctx.sampleRate,
+        latencyMs: Math.round(
+          baseLatency +
+            (this.currentMode === "onnx"
+              ? normalizeNeuralHop(this.onnxLiveHop16k) / 16
+              : this.currentMode === "server"
+                ? 85
+                : 36),
+        ),
+      };
+      this.recomputeEffectivePitch();
+      this.emitTelemetry();
+    } catch (error) {
+      await this.stop();
+      throw error;
     }
-
-    this.sourceNode.connect(this.inputAnalyser);
-
-    if (this.currentMode === "onnx" && this.onnxLiveConvertFn) {
-      await this.setupOnnxLiveStreamGraph(ctx);
-    } else if (this.currentMode === "server" && this.serverConvertFn) {
-      await this.setupServerBridgeGraph(ctx);
-    } else {
-      await this.setupBrowserDspGraph(ctx);
-    }
-
-    this.fileSourceNode?.start();
-    this.startPitchTrackerLoop(ctx);
-
-    const baseLatency = ((ctx.baseLatency ?? 0.01) + (ctx.outputLatency ?? 0.01)) * 1000;
-    this.telemetry = {
-      ...this.telemetry,
-      running: true,
-      sampleRate: ctx.sampleRate,
-      latencyMs: Math.round(
-        baseLatency + (this.currentMode === "onnx" ? 720 : this.currentMode === "server" ? 85 : 36),
-      ),
-    };
-    this.recomputeEffectivePitch();
-    this.emitTelemetry();
   }
 
   private startPitchTrackerLoop(ctx: AudioContext): void {
@@ -598,7 +715,10 @@ export class BrowserVoiceEngine {
     this.pitchTrackerTimer = window.setInterval(() => {
       if (!this.inputAnalyser || !this.pitchFrameBuf) return;
       this.inputAnalyser.getFloatTimeDomainData(this.pitchFrameBuf);
-      const detected = detectVocalFundamentalHz(this.pitchFrameBuf, ctx.sampleRate);
+      const detected = detectVocalFundamentalHz(
+        this.pitchFrameBuf,
+        ctx.sampleRate,
+      );
       if (detected !== null) {
         this.pitchHistoryHz.push(detected);
         if (this.pitchHistoryHz.length > 11) {
@@ -609,12 +729,19 @@ export class BrowserVoiceEngine {
         const prev = this.telemetry.detectedF0Hz ?? null;
         const smoothed = prev !== null ? prev * 0.6 + median * 0.4 : median;
         this.telemetry.detectedF0Hz = Math.round(smoothed * 10) / 10;
-        if (this.currentMode === "browser" && this.autoPitch.profile !== "manual") {
+        if (
+          this.currentMode === "browser" &&
+          this.autoPitch.profile !== "manual"
+        ) {
           this.recomputeEffectivePitch();
         }
       }
 
-      if (this.currentMode === "onnx" && this.outputAnalyser && this.outMeterBuf) {
+      if (
+        this.currentMode === "onnx" &&
+        this.outputAnalyser &&
+        this.outMeterBuf
+      ) {
         this.outputAnalyser.getFloatTimeDomainData(this.outMeterBuf);
         let peak = 0;
         for (let i = 0; i < this.outMeterBuf.length; i++) {
@@ -636,11 +763,14 @@ export class BrowserVoiceEngine {
   }
 
   private async setupBrowserDspGraph(ctx: AudioContext): Promise<void> {
-    if (!this.sourceNode || !this.outputAnalyser || !this.monitorGainNode) return;
+    if (!this.sourceNode || !this.outputAnalyser || !this.monitorGainNode)
+      return;
 
     const hpf = ctx.createBiquadFilter();
     hpf.type = "highpass";
-    hpf.frequency.value = this.params.bypass ? 10 : clamp(this.params.highpassHz, 20, 400);
+    hpf.frequency.value = this.params.bypass
+      ? 10
+      : clamp(this.params.highpassHz, 20, 400);
     this.hpfNode = hpf;
 
     // Anti-chipmunk inverse vocal-tract formant compensation EQ
@@ -698,17 +828,27 @@ export class BrowserVoiceEngine {
             this.telemetry.inPeak = ev.data.inPeak ?? 0;
             this.telemetry.outPeak = ev.data.outPeak ?? 0;
             this.emitTelemetry();
-          } else if (ev.data?.type === "record-chunk" && this.recording && ev.data.samples instanceof ArrayBuffer) {
+          } else if (
+            ev.data?.type === "record-chunk" &&
+            this.recording &&
+            ev.data.samples instanceof ArrayBuffer
+          ) {
             this.recordedChunks.push(new Float32Array(ev.data.samples));
           }
         };
-        worklet.port.postMessage({ type: "set-recording", recording: this.recording });
+        worklet.port.postMessage({
+          type: "set-recording",
+          recording: this.recording,
+        });
         this.workletNode = worklet;
         processorNode = worklet;
         this.telemetry.engineKind = "AudioWorklet";
         this.updateParams(this.params);
       } catch (workletErr) {
-        console.warn("VoiceEngine: AudioWorklet unavailable, falling back to ScriptProcessor:", workletErr);
+        console.warn(
+          "VoiceEngine: AudioWorklet unavailable, falling back to ScriptProcessor:",
+          workletErr,
+        );
         processorNode = null;
       }
     }
@@ -724,7 +864,11 @@ export class BrowserVoiceEngine {
           ...this.params,
           semitones: this.telemetry.effectiveSemitones ?? this.params.semitones,
         };
-        const { inPeak, outPeak } = proc.processBlock(inp, out, effectiveParams);
+        const { inPeak, outPeak } = proc.processBlock(
+          inp,
+          out,
+          effectiveParams,
+        );
         if (this.recording) {
           this.recordedChunks.push(out.slice());
         }
@@ -760,7 +904,13 @@ export class BrowserVoiceEngine {
    * equal-power crossfaded audio chunks directly into outputAnalyser + headphones + VTuber lip-sync.
    */
   private async setupOnnxLiveStreamGraph(ctx: AudioContext): Promise<void> {
-    if (!this.sourceNode || !this.outputAnalyser || !this.monitorGainNode || !this.onnxLiveConvertFn) return;
+    if (
+      !this.sourceNode ||
+      !this.outputAnalyser ||
+      !this.monitorGainNode ||
+      !this.onnxLiveConvertFn
+    )
+      return;
 
     this.telemetry.engineKind = "Neural ONNX Live";
     this.telemetry.serverRttMs = null;
@@ -770,6 +920,10 @@ export class BrowserVoiceEngine {
     this.onnxActiveSources.clear();
 
     const convertFn = this.onnxLiveConvertFn;
+    const epoch = this.onnxEpoch;
+    this.telemetry.neuralError = undefined;
+    this.telemetry.droppedNeuralChunks = 0;
+    this.telemetry.neuralOverloaded = false;
     const playbackBus = ctx.createGain();
     playbackBus.gain.value = 1;
     this.onnxPlaybackBus = playbackBus;
@@ -782,18 +936,14 @@ export class BrowserVoiceEngine {
     }
 
     const CONTEXT_16K = 2560; // 160 ms left context (8 ContentVec frames)
-    const HOP_16K = clamp(Math.round(this.onnxLiveHop16k / 320) * 320, 6400, 19200);
+    const HOP_16K = normalizeNeuralHop(this.onnxLiveHop16k);
+    this.telemetry.neuralBufferMs = HOP_16K / 16;
+    let consecutiveSlowChunks = 0;
     const contextRing = new Float32Array(CONTEXT_16K);
     let pending16k = new Float32Array(0);
 
-    const capture = ctx.createScriptProcessor(2048, 1, 1);
-    this.onnxCaptureNode = capture;
-
-    capture.onaudioprocess = (ev) => {
-      const inp = ev.inputBuffer.getChannelData(0);
-      const silentOut = ev.outputBuffer.getChannelData(0);
-      silentOut.fill(0);
-
+    const handleInput = (inp: Float32Array) => {
+      if (epoch !== this.onnxEpoch) return;
       let inPeak = 0;
       const inGain = clamp(this.params.inputGain, 0, 3);
       const gained = new Float32Array(inp.length);
@@ -824,7 +974,16 @@ export class BrowserVoiceEngine {
       pending16k = combined;
 
       if (pending16k.length > HOP_16K * 2) {
-        pending16k = pending16k.slice(pending16k.length - HOP_16K);
+        const retainedStart = pending16k.length - HOP_16K;
+        const contextStart = Math.max(0, retainedStart - CONTEXT_16K);
+        contextRing.fill(0);
+        const recentContext = pending16k.subarray(contextStart, retainedStart);
+        contextRing.set(recentContext, CONTEXT_16K - recentContext.length);
+        this.telemetry.droppedNeuralChunks =
+          (this.telemetry.droppedNeuralChunks ?? 0) +
+          Math.floor(retainedStart / HOP_16K);
+        this.telemetry.neuralOverloaded = true;
+        pending16k = pending16k.slice(retainedStart);
       }
 
       if (pending16k.length >= HOP_16K && !this.onnxInFlight) {
@@ -840,12 +999,15 @@ export class BrowserVoiceEngine {
           if (av > hopPeak) hopPeak = av;
         }
         const hopRms = Math.sqrt(hopRmsSq / Math.max(1, hop.length));
-        const gateLinear = this.params.gateThresholdDb <= -79 ? 0 : dbToLinear(this.params.gateThresholdDb);
+        const gateLinear =
+          this.params.gateThresholdDb <= -79
+            ? 0
+            : dbToLinear(this.params.gateThresholdDb);
 
         const inferenceWindow = new Float32Array(CONTEXT_16K + HOP_16K);
         inferenceWindow.set(contextRing, 0);
         inferenceWindow.set(hop, CONTEXT_16K);
-        contextRing.set(hop.subarray(HOP_16K - CONTEXT_16K));
+        advanceNeuralContext(contextRing, hop);
 
         if (hopRms < Math.max(0.003, gateLinear * 0.85) && hopPeak < 0.015) {
           this.onnxPrevTail = null;
@@ -856,51 +1018,37 @@ export class BrowserVoiceEngine {
         const t0 = performance.now();
         void convertFn(inferenceWindow, 16000)
           .then((res) => {
-            if (!this.onnxPlaybackBus || !this.ctx) return;
+            if (epoch !== this.onnxEpoch || !this.onnxPlaybackBus || !this.ctx)
+              return;
             const elapsedMs = Math.round(performance.now() - t0);
-            this.telemetry.serverRttMs = elapsedMs;
+            this.telemetry.neuralProcessingMs = elapsedMs;
+            this.telemetry.neuralOverloaded = elapsedMs > HOP_16K / 16;
+            consecutiveSlowChunks = this.telemetry.neuralOverloaded ? consecutiveSlowChunks + 1 : 0;
+            if (consecutiveSlowChunks >= 3) {
+              throw new Error('Neural processing cannot keep up. Increase the capture buffer, choose a smaller model, or use microphone effects.');
+            }
+            this.telemetry.latencyMs = Math.round(
+              HOP_16K / 16 +
+                elapsedMs +
+                30 +
+                ((ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)) * 1000,
+            );
             if (res.detectedMedianHz !== null) {
-              this.telemetry.detectedF0Hz = Math.round(res.detectedMedianHz * 10) / 10;
+              this.telemetry.detectedF0Hz =
+                Math.round(res.detectedMedianHz * 10) / 10;
             }
             this.telemetry.effectiveSemitones = res.appliedSemitones;
 
             const outSr = res.sampleRate;
-            const trimSamples = Math.min(
-              Math.floor(res.audio.length * 0.35),
-              Math.round((CONTEXT_16K / 16000) * outSr),
+            const { audio: shaped, tail } = prepareNeuralHop(
+              res.audio,
+              outSr,
+              HOP_16K,
+              CONTEXT_16K,
+              this.onnxPrevTail,
+              clamp(this.params.outputGain, 0, 3),
             );
-            const rawFresh = res.audio.subarray(trimSamples);
-            if (rawFresh.length < 64) return;
-
-            const outGain = clamp(this.params.outputGain, 0, 3);
-            const fadeLen = Math.min(Math.round(0.026 * outSr), Math.floor(rawFresh.length / 4));
-            const playLen = rawFresh.length - fadeLen;
-            if (playLen < 32) return;
-
-            const shaped = new Float32Array(playLen);
-            for (let i = 0; i < playLen; i++) {
-              shaped[i] = clamp((rawFresh[i] ?? 0) * outGain, -1, 1);
-            }
-
-            if (this.onnxPrevTail && this.onnxPrevTail.length === fadeLen) {
-              for (let i = 0; i < fadeLen; i++) {
-                const phase = (i / fadeLen) * Math.PI * 0.5;
-                const wIn = Math.sin(phase);
-                const wPrev = Math.cos(phase);
-                shaped[i] = clamp((shaped[i] ?? 0) * wIn + (this.onnxPrevTail[i] ?? 0) * wPrev, -1, 1);
-              }
-            } else {
-              const shortIn = Math.min(fadeLen, 256);
-              for (let i = 0; i < shortIn; i++) {
-                shaped[i] = (shaped[i] ?? 0) * (i / shortIn);
-              }
-            }
-
-            const nextTail = new Float32Array(fadeLen);
-            for (let i = 0; i < fadeLen; i++) {
-              nextTail[i] = clamp((rawFresh[playLen + i] ?? 0) * outGain, -1, 1);
-            }
-            this.onnxPrevTail = nextTail;
+            this.onnxPrevTail = tail;
 
             if (this.recording) {
               const recAtCtx = resampleFloat32(shaped, outSr, ctx.sampleRate);
@@ -928,15 +1076,48 @@ export class BrowserVoiceEngine {
             this.onnxNextPlayTime = startAt + audioBuf.duration;
           })
           .catch((err) => {
-            console.warn("Neural ONNX live chunk skipped:", err);
+            if (epoch !== this.onnxEpoch) return;
+            this.telemetry.neuralError =
+              err instanceof Error ? err.message : String(err);
+            void this.stop();
           })
           .finally(() => {
+            if (epoch !== this.onnxEpoch) return;
             this.onnxInFlight = false;
             this.emitTelemetry();
           });
       }
     };
 
+    let capture: AudioNode;
+    if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+      if (this.neuralWorkletLoadedCtx !== ctx) {
+        const moduleUrl = URL.createObjectURL(
+          new Blob([NEURAL_CAPTURE_SOURCE], { type: "text/javascript" }),
+        );
+        try {
+          await ctx.audioWorklet.addModule(moduleUrl);
+        } finally {
+          URL.revokeObjectURL(moduleUrl);
+        }
+        this.neuralWorkletLoadedCtx = ctx;
+      }
+      const node = new AudioWorkletNode(ctx, NEURAL_CAPTURE_PROCESSOR, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+      });
+      node.port.onmessage = (event) => handleInput(event.data as Float32Array);
+      capture = node;
+    } else {
+      const node = ctx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = (event) => {
+        event.outputBuffer.getChannelData(0).fill(0);
+        handleInput(event.inputBuffer.getChannelData(0));
+      };
+      capture = node;
+    }
+    this.onnxCaptureNode = capture;
     const zeroSink = ctx.createGain();
     zeroSink.gain.value = 0;
     this.onnxZeroSink = zeroSink;
@@ -946,7 +1127,13 @@ export class BrowserVoiceEngine {
   }
 
   private async setupServerBridgeGraph(ctx: AudioContext): Promise<void> {
-    if (!this.sourceNode || !this.outputAnalyser || !this.monitorGainNode || !this.serverConvertFn) return;
+    if (
+      !this.sourceNode ||
+      !this.outputAnalyser ||
+      !this.monitorGainNode ||
+      !this.serverConvertFn
+    )
+      return;
 
     this.telemetry.engineKind = "AI Server Bridge";
     this.serverQueue = [];
@@ -992,7 +1179,11 @@ export class BrowserVoiceEngine {
       this.telemetry.serverRttMs = this.serverRttMs;
       this.emitTelemetry();
 
-      if (!this.params.bypass && !this.serverInFlight && this.serverQueue.length < 3) {
+      if (
+        !this.params.bypass &&
+        !this.serverInFlight &&
+        this.serverQueue.length < 3
+      ) {
         this.serverInFlight = true;
         const scaled = new Float32Array(inp.length);
         const gain = clamp(this.params.inputGain, 0, 3);
@@ -1039,6 +1230,7 @@ export class BrowserVoiceEngine {
   }
 
   async stop(): Promise<void> {
+    this.onnxEpoch++;
     this.stopPitchTrackerLoop();
     this.stopConvertedClip();
 
@@ -1055,6 +1247,11 @@ export class BrowserVoiceEngine {
       }
     }
     this.onnxActiveSources.clear();
+    if (typeof AudioWorkletNode !== "undefined" && this.onnxCaptureNode instanceof AudioWorkletNode) {
+      this.onnxCaptureNode.port.postMessage({ type: "stop" });
+      this.onnxCaptureNode.port.onmessage = null;
+      this.onnxCaptureNode.port.close();
+    }
     this.onnxCaptureNode?.disconnect();
     this.onnxCaptureNode = null;
     this.onnxPlaybackBus?.disconnect();
@@ -1103,6 +1300,7 @@ export class BrowserVoiceEngine {
     this.outputAnalyser = null;
     this.monitorGainNode?.disconnect();
     this.monitorGainNode = null;
+    this.streamDestNode?.stream.getTracks().forEach((track) => track.stop());
     this.streamDestNode?.disconnect();
     this.streamDestNode = null;
 
@@ -1123,6 +1321,7 @@ export class BrowserVoiceEngine {
       await this.ctx.close();
       this.ctx = null;
       this.workletLoadedCtx = null;
+      this.neuralWorkletLoadedCtx = null;
     }
   }
 

@@ -119,3 +119,39 @@ def test_validate_selected_model_student_onnx(monkeypatch, tmp_path):
     )
     assert ok
     assert missing == []
+
+
+def test_directml_disables_unsupported_memory_patterns(monkeypatch, tmp_path):
+    import importlib.util
+    import types
+
+    calls = []
+    fake_ort = types.ModuleType('onnxruntime')
+    fake_ort.get_available_providers = lambda: ['DmlExecutionProvider', 'CPUExecutionProvider']
+    fake_ort.SessionOptions = types.SimpleNamespace
+    fake_ort.GraphOptimizationLevel = types.SimpleNamespace(ORT_ENABLE_ALL=1)
+    fake_ort.ExecutionMode = types.SimpleNamespace(ORT_SEQUENTIAL=0)
+
+    class Session:
+        def __init__(self, path, sess_options, providers, provider_options=None):
+            calls.append(providers)
+            if 'DmlExecutionProvider' in providers:
+                # DirectML requires sequential execution and disabled memory patterns.
+                if sess_options.enable_mem_pattern or sess_options.execution_mode != 0:
+                    raise ValueError('unsupported DirectML session options')
+            self.providers = providers
+
+        def get_providers(self):
+            return self.providers
+
+    fake_ort.InferenceSession = Session
+    monkeypatch.setitem(sys.modules, 'onnxruntime', fake_ort)
+    path = os.path.join(DESKTOP_ROOT, 'ezvtuber-rt', 'ezvtb_rt', 'ort_utils.py')
+    spec = importlib.util.spec_from_file_location('_test_dml_options', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    model = tmp_path / 'model.onnx'
+    model.write_bytes(b'nonempty model fixture')
+    session = module.createORTSession(str(model))
+    assert session.get_providers()[0] == 'DmlExecutionProvider'
+    assert len(calls) == 1

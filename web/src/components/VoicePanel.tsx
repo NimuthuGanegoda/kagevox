@@ -1,4 +1,4 @@
-import { CommunityRvcPanel } from './CommunityRvcPanel';
+import { FocusedVoicePanel } from './FocusedVoicePanel';
 import { VOICE_PRESETS, type InputVoiceProfile } from '../audio/dspCore';
 import { BROWSER_ONNX_MODELS, type PitchMethod } from '../audio/onnxRvcEngine';
 import type { CompanionEmotion } from '../audio/vtuberCompanion';
@@ -20,7 +20,7 @@ interface VoicePanelProps {
   onCompanionEmotion?: (emotion: CompanionEmotion) => void;
 }
 
-export function VoicePanel({
+function AdvancedVoicePanel({
   voice,
   variant = 'compact',
   activeModelName,
@@ -46,7 +46,6 @@ export function VoicePanel({
 
   return (
     <div className={`kv-voice-rack ${isExpanded ? 'expanded' : 'compact'}`}>
-      {voice.mode === 'onnx' && <CommunityRvcPanel />}
       {voice.errorMsg && (
         <div className="kv-alert" role="alert">
           <span>{voice.errorMsg}</span>
@@ -447,94 +446,17 @@ export function VoicePanel({
         )}
       </div>
 
-      {/* WINDOWS DESKTOP PORT + EXACT CHARACTER PYTORCH RVC CARD */}
-      <div className="kv-card">
-        <div className="kv-section-head">
-          <span className="kv-label">
-            <ServerIcon size={12} />
-            <span>Windows Desktop Port (Exact RVC v2)</span>
-          </span>
-          <span className={`kv-tag ${voice.serverInfo ? 'ok' : 'accent'}`}>
-            {voice.serverInfo ? 'Engine Connected' : 'Nullsoft NSIS .exe'}
-          </span>
-        </div>
-        <p className="kv-hint">
-          {voice.serverInfo
-            ? `Windows / Local PyTorch RVC v2 engine online — runs exact 500-epoch character checkpoints (${voice.personaVoiceName}, RMVPE + FAISS index) with GPU acceleration.`
-            : `For exact character-trained PyTorch RVC v2 + FAISS voices (Yae Miko, Makima, Power, Hinata, Mikasa, Misa, Raiden, Maki, Gojo) with GPU DirectML/CUDA & VB-Cable Virtual Mic, install KageVox for Windows.`}
-        </p>
-        <div className="kv-btn-row">
-          {voice.activeServerSampleId && voice.serverInfo && (
-            <button
-              type="button"
-              className="kv-btn primary flex-1"
-              disabled={voice.busySampleId !== null}
-              onClick={() => void voice.handleActivatePersonaOnServer()}
-            >
-              {voice.busySampleId
-                ? `Installing ${voice.personaVoiceName}...`
-                : `Use Exact ${voice.personaVoiceName} RVC v2`}
-            </button>
-          )}
-          {!voice.isWindowsBundledRuntime && (
-            <a
-              className="kv-btn primary flex-1"
-              href="https://github.com/NimuthuGanegoda/kagevox/releases/latest"
-              target="_blank"
-              rel="noreferrer"
-              style={{ textAlign: 'center', textDecoration: 'none' }}
-            >
-              Download KageVoxSetup.exe
-            </a>
-          )}
-          <a
-            className="kv-chip-btn"
-            href="./LICENSE-NULLSOFT.txt"
-            target="_blank"
-            rel="noreferrer"
-            title="View Nullsoft Scriptable Install System (NSIS) & Open-Source Licenses"
-          >
-            NSIS License
-          </a>
-          <button
-            type="button"
-            className={`kv-chip-btn ${voice.lowSpecMode ? 'on' : ''}`}
-            onClick={() => void voice.handleApplyLowEndVoiceMode()}
-            title="Tune KageVox voice engine for low-end CPUs / 4 GB RAM laptops (Live DSP or fast DIO + zero-FAISS server RVC)"
-          >
-            Low-End PC Tune
-          </button>
-        </div>
-      </div>
-
       {/* MODE: BROWSER NEURAL ONNX */}
       {voice.mode === 'onnx' && (
         <div className="kv-card">
           <div className="kv-section-head">
             <span className="kv-label">
-              {activeModelName ? `Neural Voice · ${activeModelName}` : 'Neural RVC Voice (ONNX)'}
+              {activeOnnxModel ? `Voice model · ${activeOnnxModel.name}` : 'Neural RVC Voice (ONNX)'}
             </span>
             <span className={`kv-tag ${voice.contentVecReady ? 'ok' : ''}`}>
               {voice.contentVecReady ? 'Cached' : 'Zero-Python'}
             </span>
           </div>
-
-          {activePersona?.serverSampleId && (
-            <div className="kv-slot-row" style={{ gap: '8px' }}>
-              <span className="kv-hint" style={{ margin: 0 }}>
-                Browser ONNX timbre matched to {activePersona.name} · Exact {activePersona.name}{' '}
-                RVC checkpoint available in AI Server:
-              </span>
-              <button
-                type="button"
-                className="kv-chip-btn on"
-                onClick={() => voice.setMode('server')}
-                title={`Switch to Local AI Server to load ${activePersona.name} exact RVC weights`}
-              >
-                AI Server
-              </button>
-            </div>
-          )}
 
           {!isExpanded ? (
             <select
@@ -1325,4 +1247,8 @@ export function VoicePanel({
       />
     </div>
   );
+}
+
+export function VoicePanel(props: VoicePanelProps) {
+  return <FocusedVoicePanel voice={props.voice} advanced={<AdvancedVoicePanel {...props} />} />;
 }

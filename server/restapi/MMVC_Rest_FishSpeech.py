@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Optional
 
@@ -56,7 +58,7 @@ def _ref_id(path: Path) -> str:
 def _infer_name_and_transcript(path: Path) -> tuple[str, str]:
     """Infer clean character name and transcript from a sidecar .txt or Fish Audio filename."""
     sidecar = path.with_suffix(".txt")
-    if sidecar.is_file():
+    if sidecar.is_file() and not sidecar.is_symlink():
         try:
             txt = sidecar.read_text(encoding="utf-8", errors="replace").strip()
             if txt:
@@ -87,7 +89,7 @@ def scan_voice_references() -> tuple[list[dict], dict[str, Path], list[str]]:
         except OSError:
             continue
         for child in children:
-            if not child.is_file() or child.name.startswith("."):
+            if child.is_symlink() or not child.is_file() or child.name.startswith("."):
                 continue
             if child.suffix.lower() not in AUDIO_EXTS:
                 continue
@@ -117,8 +119,28 @@ def scan_voice_references() -> tuple[list[dict], dict[str, Path], list[str]]:
 
 def _normalize_local_fish_url(raw_url: Optional[str]) -> str:
     url = (raw_url or DEFAULT_FISH_SPEECH_URL).strip().rstrip("/")
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="Fish Speech server URL must start with http:// or https://")
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.query or parsed.fragment
+                or (parsed.port is not None and not 1 <= parsed.port <= 65535)):
+            raise ValueError("invalid base URL")
+        host = parsed.hostname.lower().rstrip(".")
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = host == "localhost"
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Fish Speech server base URL.") from exc
+    # A caller may choose local engines. Remote engines require explicit server-side
+    # configuration so a client cannot forward local reference audio to any host.
+    configured = DEFAULT_FISH_SPEECH_URL.strip().rstrip("/")
+    if not loopback and url != configured:
+        raise HTTPException(
+            status_code=400,
+            detail="Use a loopback Fish Speech URL or configure KAGEVOX_FISH_SPEECH_URL on the server.",
+        )
     return url
 
 

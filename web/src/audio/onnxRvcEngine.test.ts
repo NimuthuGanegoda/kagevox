@@ -12,7 +12,7 @@ import {
 } from "./onnxRvcEngine";
 
 describe("onnxRvcEngine pitch & tensor utilities", () => {
-  it("lists verified HTTPS HuggingFace ONNX RVC v2 models with zero dead URLs", () => {
+  it("lists distinct upstream voice candidates with HTTPS download URLs", () => {
     expect(BROWSER_ONNX_MODELS.length).toBeGreaterThanOrEqual(9);
     const ids = BROWSER_ONNX_MODELS.map((m) => m.id);
     for (const expectedId of [

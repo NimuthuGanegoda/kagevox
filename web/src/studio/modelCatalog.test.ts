@@ -34,12 +34,18 @@ describe('KageVox Model Hub fetch catalog', () => {
     expect(new Set(FETCH_JOBS.map((j) => j.id)).size).toBe(FETCH_JOBS.length);
   });
 
-  it('models the full Hololive-class stream stack: rigs + voices + helpers', () => {
+  it('models the stream stack with source-specific voice categories', () => {
     const summary = summarizeCatalog();
     expect(summary.avatars).toBeGreaterThanOrEqual(11);
     expect(summary.voiceModels).toBeGreaterThanOrEqual(15);
-    // Hololive-class covers the VRM rigs, in-browser RVC voices and the two fan RVC models.
-    expect(summary.hololiveClass).toBeGreaterThanOrEqual(20);
+    // Unrelated browser voices must not be tagged as Hololive character models.
+    expect(summary.hololiveClass).toBeGreaterThanOrEqual(2);
+    for (const model of BROWSER_ONNX_MODELS) {
+      const job = getFetchJobById(model.id);
+      expect(job?.name).toBe(model.name);
+      expect(job?.hololiveClass).toBe(false);
+      expect(model.name).not.toMatch(/Yae Miko|Makima|Hinata|Gojo|Mikasa|Raiden|Power|Misa/);
+    }
     expect(summary.browserVoiceModels).toBeGreaterThanOrEqual(9);
     expect(summary.serverVoiceModels).toBeGreaterThanOrEqual(9);
     expect(summary.ttsVoices).toBeGreaterThanOrEqual(3);

@@ -49,29 +49,40 @@ def _model_id(path: Path) -> str:
     return hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:12]
 
 
+def _model_files(folder: Path, max_depth: int | None = None):
+    """Enumerate real files only; exported model folders cannot include symlink targets."""
+    base = folder.resolve()
+    for root, dirs, files in os.walk(base, followlinks=False):
+        root_path = Path(root)
+        dirs[:] = [name for name in dirs if not (root_path / name).is_symlink()]
+        if max_depth is not None and len(root_path.relative_to(base).parts) >= max_depth:
+            dirs.clear()
+        for name in files:
+            full = root_path / name
+            if full.is_symlink():
+                continue
+            try:
+                full.resolve(strict=True).relative_to(base)
+                if full.is_file():
+                    yield full
+            except (OSError, ValueError):
+                continue
+
+
 def _folder_has_live2d(folder: Path) -> bool:
     try:
-        for root, _, files in os.walk(folder):
-            for fname in files:
-                if fname.lower().endswith(".model3.json"):
-                    return True
-            # Only inspect 2 levels deep for fast directory scans
-            rel = Path(root).relative_to(folder)
-            if len(rel.parts) >= 2:
-                continue
+        return any(p.name.lower().endswith(".model3.json") for p in _model_files(folder, max_depth=2))
     except OSError:
         return False
-    return False
 
 
 def _dir_size_bytes(folder: Path) -> int:
     total = 0
-    for root, _, files in os.walk(folder):
-        for fname in files:
-            try:
-                total += (Path(root) / fname).stat().st_size
-            except OSError:
-                pass
+    for full in _model_files(folder):
+        try:
+            total += full.stat().st_size
+        except OSError:
+            pass
     return total
 
 
@@ -87,7 +98,7 @@ def scan_local_models() -> tuple[list[dict], dict[str, tuple[Path, LocalModelKin
         except OSError:
             continue
         for child in children:
-            if child.name.startswith("."):
+            if child.is_symlink() or child.name.startswith("."):
                 continue
             kind: LocalModelKind | None = None
             size_bytes = 0
@@ -137,11 +148,10 @@ def scan_local_models() -> tuple[list[dict], dict[str, tuple[Path, LocalModelKin
 def _pack_folder_to_zip_bytes(folder: Path) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
-        for root, _, files in os.walk(folder):
-            for fname in files:
-                full = Path(root) / fname
-                rel = full.relative_to(folder.parent).as_posix()
-                zf.write(full, arcname=rel)
+        base = folder.resolve()
+        for full in _model_files(base):
+            rel = (Path(folder.name) / full.relative_to(base)).as_posix()
+            zf.write(full, arcname=rel)
     return buf.getvalue()
 
 

@@ -5,6 +5,7 @@
  * and standard RVC v2 ONNX voice synthesis weights completely inside the browser.
  */
 import * as ort from "onnxruntime-web/webgpu";
+import { ONNX_MODEL_CACHE_NAME, isValidOnnxBytes, onnxModelCacheKey } from "./modelCache";
 import { createBrowserSession } from "./onnxSession";
 import { clamp, computeAutoPitchSemitones, resampleFloat32, type InputVoiceProfile } from "./dspCore";
 
@@ -27,7 +28,6 @@ export type PitchMethod = "yin" | "crepe";
 export const CONTENTVEC_ONNX_URL =
   "https://huggingface.co/wok000/weights_gpl/resolve/main/content-vec/contentvec-f.onnx";
 export const CREPE_TINY_ONNX_URL = "https://huggingface.co/wok000/weights/resolve/main/crepe/onnx/tiny.onnx";
-const MODEL_CACHE_NAME = "vc-onnx-models-v3";
 
 /**
  * Upstream HuggingFace RVC ONNX model candidates; execution must be verified per graph.
@@ -393,18 +393,22 @@ export const fetchCachedModelBuffer = async (
   if (urls.length === 0) {
     throw new Error("No model URL provided.");
   }
-  const cacheUrl = new URL(urls[0]!);
-  if (urls.length > 1) cacheUrl.searchParams.set("kagevox-parts", JSON.stringify(urls));
-  const cacheKey = cacheUrl.href;
+  const cacheKey = onnxModelCacheKey(urls);
   if (typeof caches !== "undefined") {
     try {
-      const cache = await caches.open(MODEL_CACHE_NAME);
+      const cache = await caches.open(ONNX_MODEL_CACHE_NAME);
       const cached = await cache.match(cacheKey);
       if (cached) {
         const buf = await cached.arrayBuffer();
         if (buf.byteLength > 0) {
-          onProgress?.(buf.byteLength, buf.byteLength);
-          return buf;
+          if (!isValidOnnxBytes(buf)) {
+            // Poisoned entry (e.g. cached before validation existed):
+            // evict and re-download instead of failing every load.
+            await cache.delete(cacheKey);
+          } else {
+            onProgress?.(buf.byteLength, buf.byteLength);
+            return buf;
+          }
         }
       }
     } catch {
@@ -476,10 +480,16 @@ export const fetchCachedModelBuffer = async (
     writeOffset += part.byteLength;
   }
   const buffer = merged.buffer;
+  // Validate BEFORE caching: persisting an invalid payload would poison
+  // every future load (the cache-hit path returns it without re-checking
+  // with ORT). ORT session creation remains the authoritative check.
+  if (!isValidOnnxBytes(merged)) {
+    throw new Error("The downloaded payload is not a valid ONNX model. Use a direct model download or upload a local file.");
+  }
 
   if (typeof caches !== "undefined") {
     try {
-      const cache = await caches.open(MODEL_CACHE_NAME);
+      const cache = await caches.open(ONNX_MODEL_CACHE_NAME);
       await cache.put(
         cacheKey,
         new Response(buffer.slice(0), {

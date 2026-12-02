@@ -22,7 +22,7 @@ class Cacher:
         hits: Total cache hits
         miss: Total cache misses
         continues_hits: Counter for sequential hits (anti-thrashing)
-        last_hs: Last accessed hash key
+        last_hs: Last accessed cache key
     """
     
     def __init__(self, max_volume_giga:float = 2.0, width:int = 512, height:int = 512):
@@ -43,11 +43,11 @@ class Cacher:
         self.hits = 0  # Total successful cache retrievals
         self.miss = 0  # Total cache misses
 
-    def query(self, hs:int) -> bool:
+    def query(self, hs) -> bool:
         """Check if a hash key exists in the cache.
         
         Args:
-            hs: Hash key to query
+            hs: Cache key to query
         Returns:
             bool: True if key exists, False otherwise
         """
@@ -56,11 +56,11 @@ class Cacher:
             self.cache.move_to_end(hs)  # Update LRU position
         return is_in
     
-    def get(self, hs:int) -> Optional[np.ndarray]:
+    def get(self, hs) -> Optional[np.ndarray]:
         """Retrieve cached data by hash key without anti-thrashing.
         
         Args:
-            hs: Hash key of requested data
+            hs: Cache key of requested data
         Returns:
             np.ndarray: Decompressed image data or None if miss
         """
@@ -74,11 +74,11 @@ class Cacher:
             self.miss += 1
             return None
 
-    def put(self, hs:int, data:np.ndarray):
+    def put(self, hs, data:np.ndarray):
         """Write data to cache with compression.
         
         Args:
-            hs: Hash key for the data
+            hs: Cache key for the data
             data: Raw image data to cache
         """
         # Skip if already cached

@@ -149,12 +149,12 @@ class THA4Engines:
         np.copyto(self.upscaler.inputs[3].host, rotation_pose)
         self.upscaler.inputs[3].htod(stream)
 
-        morpher_hash = hash(str(pose[0, :12 + 27]))
-        morpher_cached = None if self.cacher is None else self.cacher.get(morpher_hash)
-        combiner_hash = hash(str(pose[0, :12]))
+        morpher_key = str(pose[0, :12 + 27])
+        morpher_cached = None if self.cacher is None else self.cacher.get(morpher_key)
+        combiner_key = str(pose[0, :12])
         combiner_cached = None
         if self.use_eyebrow and self.cacher is not None:
-            combiner_cached = self.cacher.get(combiner_hash)
+            combiner_cached = self.cacher.get(combiner_key)
 
         self.cachestream.synchronize()
 
@@ -205,7 +205,7 @@ class THA4Engines:
 
             if self.cacher is not None:
                 self.cachestream.wait_for_event(self.finishedMorpher)
-                self.cacher.put(morpher_hash, [self.morpher.outputs[0], self.morpher.outputs[1]])
+                self.cacher.put(morpher_key, [self.morpher.outputs[0], self.morpher.outputs[1]])
 
         else:
             np.copyto(self.morpher.inputs[2].host, face_pose)
@@ -234,11 +234,11 @@ class THA4Engines:
 
             if self.cacher is not None and self.use_eyebrow:
                 self.cachestream.wait_for_event(self.finishedCombiner)
-                self.cacher.put(combiner_hash, [self.combiner.outputs[0]])
+                self.cacher.put(combiner_key, [self.combiner.outputs[0]])
 
             if self.cacher is not None:
                 self.cachestream.wait_for_event(self.finishedMorpher)
-                self.cacher.put(morpher_hash, [self.morpher.outputs[0], self.morpher.outputs[1]])
+                self.cacher.put(morpher_key, [self.morpher.outputs[0], self.morpher.outputs[1]])
 
         self.upscaler.outputs[1].dtoh(stream)
         self.finishedFetch.record(stream)

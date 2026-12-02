@@ -25,6 +25,10 @@ import {
   WORKLET_PROCESSOR_NAME,
   createWorkletModuleUrl,
 } from "./workletSource";
+import {
+  SERVER_BRIDGE_PROCESSOR,
+  createServerBridgeModuleUrl,
+} from "./serverBridgeSource";
 
 export type AudioSourceKind = "mic" | "sample" | "file";
 export type EngineMode = "onnx" | "browser" | "server";
@@ -225,7 +229,8 @@ export class BrowserVoiceEngine {
   private recording = false;
   private recordedChunks: Float32Array[] = [];
 
-  private serverBridgeNode: ScriptProcessorNode | null = null;
+  private serverBridgeNode: AudioNode | null = null;
+  private serverBridgeWorkletLoadedCtx: AudioContext | null = null;
   private serverConvertFn: ServerConvertFn | null = null;
   private serverQueue: Float32Array[] = [];
   private serverInFlight = false;
@@ -539,6 +544,13 @@ export class BrowserVoiceEngine {
       p.get("bypass")?.setValueAtTime(next.bypass ? 1 : 0, ctx.currentTime);
     }
 
+    if (this.serverBridgeNode instanceof AudioWorkletNode) {
+      this.serverBridgeNode.port.postMessage({
+        type: "set-bypass",
+        bypass: next.bypass,
+      });
+    }
+
     if (this.hpfNode) {
       this.hpfNode.frequency.setTargetAtTime(
         next.bypass ? 10 : clamp(next.highpassHz, 20, 400),
@@ -563,6 +575,12 @@ export class BrowserVoiceEngine {
       type: "set-recording",
       recording: true,
     });
+    if (this.serverBridgeNode instanceof AudioWorkletNode) {
+      this.serverBridgeNode.port.postMessage({
+        type: "set-recording",
+        recording: true,
+      });
+    }
   }
 
   stopRecording(): { blob: Blob; durationSec: number } | null {
@@ -571,6 +589,12 @@ export class BrowserVoiceEngine {
       type: "set-recording",
       recording: false,
     });
+    if (this.serverBridgeNode instanceof AudioWorkletNode) {
+      this.serverBridgeNode.port.postMessage({
+        type: "set-recording",
+        recording: false,
+      });
+    }
     if (this.recordedChunks.length === 0 || !this.ctx) {
       return null;
     }
@@ -1140,80 +1164,142 @@ export class BrowserVoiceEngine {
     this.serverInFlight = false;
     this.serverRttMs = null;
 
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
-    this.serverBridgeNode = proc;
     const convert = this.serverConvertFn;
+    let bridgeNode: AudioNode | null = null;
 
-    proc.onaudioprocess = (ev) => {
-      const inp = ev.inputBuffer.getChannelData(0);
-      const out = ev.outputBuffer.getChannelData(0);
-
-      let inPeak = 0;
-      for (let i = 0; i < inp.length; i++) {
-        const a = Math.abs(inp[i] ?? 0);
-        if (a > inPeak) inPeak = a;
-      }
-
-      if (this.params.bypass) {
-        out.set(inp);
-      } else {
-        const queued = this.serverQueue.shift();
-        if (queued) {
-          out.set(queued.subarray(0, out.length));
-          if (queued.length < out.length) out.fill(0, queued.length);
-        } else {
-          out.fill(0);
-        }
-      }
-
-      let outPeak = 0;
-      for (let i = 0; i < out.length; i++) {
-        const a = Math.abs(out[i] ?? 0);
-        if (a > outPeak) outPeak = a;
-      }
-      if (this.recording) {
-        this.recordedChunks.push(out.slice());
-      }
-      this.telemetry.inPeak = inPeak;
-      this.telemetry.outPeak = outPeak;
-      this.telemetry.serverRttMs = this.serverRttMs;
-      this.emitTelemetry();
-
-      if (
-        !this.params.bypass &&
-        !this.serverInFlight &&
-        this.serverQueue.length < 3
-      ) {
-        this.serverInFlight = true;
-        const scaled = new Float32Array(inp.length);
-        const gain = clamp(this.params.inputGain, 0, 3);
-        for (let i = 0; i < inp.length; i++) scaled[i] = (inp[i] ?? 0) * gain;
-        const at48k = resampleFloat32(scaled, ctx.sampleRate, 48000);
-        const pcm16 = float32ToInt16(at48k);
-        void convert(pcm16.buffer as ArrayBuffer)
-          .then(({ output, rttMs }) => {
-            this.serverRttMs = rttMs;
-            const i16 = new Int16Array(output);
-            const f32 = int16ToFloat32(i16);
-            const atCtxRate = resampleFloat32(f32, 48000, ctx.sampleRate);
-            const outGain = clamp(this.params.outputGain, 0, 3);
-            for (let i = 0; i < atCtxRate.length; i++) {
-              atCtxRate[i] = clamp((atCtxRate[i] ?? 0) * outGain, -1, 1);
-            }
+    // Send one input block for server conversion; the result is routed
+    // back into whichever bridge node is active (worklet queue or the
+    // ScriptProcessor fallback queue).
+    const sendForConversion = (inp: Float32Array, queueDepth: number) => {
+      if (this.params.bypass || this.serverInFlight || queueDepth >= 3) return;
+      this.serverInFlight = true;
+      const scaled = new Float32Array(inp.length);
+      const gain = clamp(this.params.inputGain, 0, 3);
+      for (let i = 0; i < inp.length; i++) scaled[i] = (inp[i] ?? 0) * gain;
+      const at48k = resampleFloat32(scaled, ctx.sampleRate, 48000);
+      const pcm16 = float32ToInt16(at48k);
+      void convert(pcm16.buffer as ArrayBuffer)
+        .then(({ output, rttMs }) => {
+          this.serverRttMs = rttMs;
+          const i16 = new Int16Array(output);
+          const f32 = int16ToFloat32(i16);
+          const atCtxRate = resampleFloat32(f32, 48000, ctx.sampleRate);
+          const outGain = clamp(this.params.outputGain, 0, 3);
+          for (let i = 0; i < atCtxRate.length; i++) {
+            atCtxRate[i] = clamp((atCtxRate[i] ?? 0) * outGain, -1, 1);
+          }
+          if (bridgeNode instanceof AudioWorkletNode) {
+            bridgeNode.port.postMessage(
+              { type: "converted", samples: atCtxRate.buffer },
+              [atCtxRate.buffer],
+            );
+          } else {
             this.serverQueue.push(atCtxRate);
             if (this.serverQueue.length > 4) this.serverQueue.shift();
-          })
-          .catch(() => {
-            // Transient server drop leaves buffer underrun silent cleanly
-          })
-          .finally(() => {
-            this.serverInFlight = false;
-          });
-      }
+          }
+        })
+        .catch(() => {
+          // Transient server drop leaves buffer underrun silent cleanly
+        })
+        .finally(() => {
+          this.serverInFlight = false;
+        });
     };
 
-    this.sourceNode.connect(proc);
-    proc.connect(this.outputAnalyser);
+    // Prefer the AudioWorklet bridge (off the main thread); fall back to
+    // ScriptProcessor only where worklets are unavailable.
+    if (typeof ctx.audioWorklet !== "undefined" && typeof AudioWorkletNode !== "undefined") {
+      try {
+        if (this.serverBridgeWorkletLoadedCtx !== ctx) {
+          const moduleUrl = createServerBridgeModuleUrl();
+          try {
+            await ctx.audioWorklet.addModule(moduleUrl);
+            this.serverBridgeWorkletLoadedCtx = ctx;
+          } finally {
+            URL.revokeObjectURL(moduleUrl);
+          }
+        }
+        const node = new AudioWorkletNode(ctx, SERVER_BRIDGE_PROCESSOR, {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+        });
+        node.port.onmessage = (ev: MessageEvent) => {
+          const d = ev.data;
+          if (!d) return;
+          if (d.type === "input" && d.samples instanceof ArrayBuffer) {
+            // The worklet already gates forwarding on its queue depth.
+            sendForConversion(new Float32Array(d.samples), 0);
+          } else if (d.type === "meters") {
+            this.telemetry.inPeak = d.inPeak ?? 0;
+            this.telemetry.outPeak = d.outPeak ?? 0;
+            this.telemetry.serverRttMs = this.serverRttMs;
+            this.emitTelemetry();
+          } else if (
+            d.type === "record-chunk" &&
+            this.recording &&
+            d.samples instanceof ArrayBuffer
+          ) {
+            this.recordedChunks.push(new Float32Array(d.samples));
+          }
+        };
+        node.port.postMessage({ type: "set-bypass", bypass: this.params.bypass });
+        node.port.postMessage({ type: "set-recording", recording: this.recording });
+        bridgeNode = node;
+      } catch (workletErr) {
+        console.warn(
+          "VoiceEngine: server bridge AudioWorklet unavailable, falling back to ScriptProcessor:",
+          workletErr,
+        );
+        bridgeNode = null;
+      }
+    }
+
+    if (!bridgeNode) {
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      proc.onaudioprocess = (ev) => {
+        const inp = ev.inputBuffer.getChannelData(0);
+        const out = ev.outputBuffer.getChannelData(0);
+
+        let inPeak = 0;
+        for (let i = 0; i < inp.length; i++) {
+          const a = Math.abs(inp[i] ?? 0);
+          if (a > inPeak) inPeak = a;
+        }
+
+        if (this.params.bypass) {
+          out.set(inp);
+        } else {
+          const queued = this.serverQueue.shift();
+          if (queued) {
+            out.set(queued.subarray(0, out.length));
+            if (queued.length < out.length) out.fill(0, queued.length);
+          } else {
+            out.fill(0);
+          }
+        }
+
+        let outPeak = 0;
+        for (let i = 0; i < out.length; i++) {
+          const a = Math.abs(out[i] ?? 0);
+          if (a > outPeak) outPeak = a;
+        }
+        if (this.recording) {
+          this.recordedChunks.push(out.slice());
+        }
+        this.telemetry.inPeak = inPeak;
+        this.telemetry.outPeak = outPeak;
+        this.telemetry.serverRttMs = this.serverRttMs;
+        this.emitTelemetry();
+
+        sendForConversion(inp, this.serverQueue.length);
+      };
+      bridgeNode = proc;
+    }
+
+    this.serverBridgeNode = bridgeNode;
+    this.sourceNode.connect(bridgeNode);
+    bridgeNode.connect(this.outputAnalyser);
     this.outputAnalyser.connect(this.monitorAnalyserFallback(ctx));
     this.outputAnalyser.connect(this.monitorGainNode);
     this.monitorGainNode.connect(ctx.destination);
@@ -1277,6 +1363,9 @@ export class BrowserVoiceEngine {
     this.workletNode = null;
     this.scriptNode?.disconnect();
     this.scriptNode = null;
+    if (this.serverBridgeNode instanceof AudioWorkletNode) {
+      this.serverBridgeNode.port.onmessage = null;
+    }
     this.serverBridgeNode?.disconnect();
     this.serverBridgeNode = null;
     this.fallbackProc?.reset();
@@ -1322,6 +1411,7 @@ export class BrowserVoiceEngine {
       this.ctx = null;
       this.workletLoadedCtx = null;
       this.neuralWorkletLoadedCtx = null;
+      this.serverBridgeWorkletLoadedCtx = null;
     }
   }
 

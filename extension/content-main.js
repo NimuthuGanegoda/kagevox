@@ -2,6 +2,12 @@
 // Patches getUserMedia/enumerateDevices so sites receive VCClient-converted audio
 // as their "microphone". Audio is relayed to the local VCClient server through the
 // isolated-world bridge (content-bridge.js) via window.postMessage.
+//
+// NOTE: while a tab is enabled, ALL getUserMedia audio requests on that tab
+// (not just ones selecting the virtual device) are routed through the server.
+// This is intentional — sites typically request the default microphone without
+// a deviceId — and is disclosed in popup.html. The per-tab enable switch is
+// the user's consent gate; do not narrow this without updating the popup text.
 (() => {
   if (window.__vcclientVirtualMicInstalled) return;
   window.__vcclientVirtualMicInstalled = true;

@@ -37,18 +37,20 @@ class TalkingAnimeLight(nn.Module):
         x = image.clone()
         if args.perf == 'model':
             tic = time.perf_counter()
-        input_hash = hash(tuple(mouth_eye_vector_c))
-        cached = self.face_cache.get(input_hash)
+        # Key the cache by the vector itself, not hash(): a hash collision
+        # would silently return another pose's morphed face.
+        cache_key = tuple(mouth_eye_vector_c)
+        cached = self.face_cache.get(cache_key)
         self.tot += 1
         if cached is None:
             mouth_eye_morp_image = self.face_morpher(image[:, :, 32:224, 32:224], mouth_eye_vector)
-            self.face_cache[input_hash] = mouth_eye_morp_image.detach()
+            self.face_cache[cache_key] = mouth_eye_morp_image.detach()
             if len(self.face_cache) > args.max_gpu_cache_len:
                 self.face_cache.popitem(last=False)
         else:
             self.hit += 1
             mouth_eye_morp_image = cached
-            self.face_cache.move_to_end(input_hash)
+            self.face_cache.move_to_end(cache_key)
         if args.debug and ratio is not None:
             ratio.value = self.hit / self.tot
         if args.perf == 'model':
@@ -128,10 +130,10 @@ class TalkingAnime3(nn.Module):
             tic = time.perf_counter()
         x = image.clone()
         if args.eyebrow:
-            input_hash = hash(tuple(eyebrow_vector_c + mouth_eye_vector_c))
+            cache_key = tuple(eyebrow_vector_c) + tuple(mouth_eye_vector_c)
         else:
-            input_hash = hash(tuple(mouth_eye_vector_c))
-        cached = self.face_cache.get(input_hash)
+            cache_key = tuple(mouth_eye_vector_c)
+        cached = self.face_cache.get(cache_key)
         self.tot += 1
         if cached is None:
             face_image = x[:, :, 32:32 + 192, (32 + 128):(32 + 192 + 128)].clone()
@@ -141,13 +143,13 @@ class TalkingAnime3(nn.Module):
                 self.eyebrow_morphing_combiner(eyebrow_morp_image[3], eyebrow_morp_image[0], eyebrow_vector)[2]
                 face_image[:, :, 32:32 + 128, 32:32 + 128] = eyebrow_morp_image
             mouth_eye_morp_image = self.face_morpher(face_image, mouth_eye_vector)[0]
-            self.face_cache[input_hash] = mouth_eye_morp_image.detach()
+            self.face_cache[cache_key] = mouth_eye_morp_image.detach()
             if len(self.face_cache) > args.max_gpu_cache_len:
                 self.face_cache.popitem(last=False)
         else:
             self.hit += 1
             mouth_eye_morp_image = cached
-            self.face_cache.move_to_end(input_hash)
+            self.face_cache.move_to_end(cache_key)
         if args.debug and ratio is not None:
             ratio.value = self.hit / self.tot
         if args.perf == 'model':

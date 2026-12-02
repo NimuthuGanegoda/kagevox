@@ -3,7 +3,11 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from voice_changer.utils.ModelMerger import ModelMergerRequest, validate_merge_compatibility
+from voice_changer.utils.ModelMerger import (
+    ModelMergerRequest,
+    resolve_merge_target_slot,
+    validate_merge_compatibility,
+)
 from voice_changer.RVC.embedder.EmbedderNames import normalize_embedder
 
 
@@ -52,3 +56,37 @@ def test_embedder_names_normalize_without_the_misbound_else(name, expected):
 def test_unknown_embedder_is_rejected():
     with pytest.raises(ValueError):
         normalize_embedder("unknown")
+
+
+def _merge_request(**overrides):
+    payload = {
+        "voiceChangerType": "RVC",
+        "command": "mix",
+        "files": [{"slotIndex": 1, "strength": 1}, {"slotIndex": 2, "strength": 1}],
+    }
+    payload.update(overrides)
+    return ModelMergerRequest.model_validate(payload)
+
+
+def test_merge_target_slot_defaults_to_legacy_slot_when_empty():
+    assert resolve_merge_target_slot(_merge_request(), set()) == 499
+
+
+def test_merge_target_slot_refuses_to_overwrite_an_occupied_slot():
+    with pytest.raises(ValueError, match="already occupied"):
+        resolve_merge_target_slot(_merge_request(), {499})
+    with pytest.raises(ValueError, match="already occupied"):
+        resolve_merge_target_slot(_merge_request(slot=7), {7})
+
+
+def test_merge_target_slot_accepts_an_explicit_empty_slot():
+    assert resolve_merge_target_slot(_merge_request(slot=7), {499}) == 7
+
+
+def test_merge_target_slot_must_not_be_a_source_slot():
+    with pytest.raises(ValidationError):
+        _merge_request(slot=1)
+    with pytest.raises(ValidationError):
+        _merge_request(slot=500)
+    with pytest.raises(ValidationError):
+        _merge_request(slot=-1)

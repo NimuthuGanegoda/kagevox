@@ -22,9 +22,12 @@ import {
   fetchHeadersForUrl,
   isValidGlbBytes,
 } from '../studio/vrmCatalog';
-
-/** Shared cache name used by the in-browser ONNX engine (keep in sync with onnxRvcEngine.ts). */
-const ONNX_CACHE_NAME = 'vc-onnx-models-v2';
+import {
+  ONNX_MODEL_CACHE_NAME,
+  isValidJsonBytes,
+  isValidOnnxBytes,
+  onnxModelCacheKey,
+} from '../audio/modelCache';
 
 export type FetchJobStatus = 'idle' | 'fetching' | 'downloaded' | 'error';
 
@@ -48,8 +51,16 @@ export interface ModelProbeResult {
 const cacheForJob = (job: FetchJob): string | null => {
   if (typeof caches === 'undefined') return null;
   if (job.format === 'vrm') return VRM_CACHE_NAME;
-  if (job.format === 'onnx' || job.format === 'json') return ONNX_CACHE_NAME;
+  if (job.format === 'onnx' || job.format === 'json') return ONNX_MODEL_CACHE_NAME;
   return null;
+};
+
+/** Structural payload check per format; unknown formats are not validated here. */
+const isValidPayload = (job: FetchJob, buffer: ArrayBuffer): boolean => {
+  if (job.format === 'vrm') return isValidGlbBytes(buffer);
+  if (job.format === 'onnx') return isValidOnnxBytes(buffer);
+  if (job.format === 'json') return isValidJsonBytes(buffer);
+  return true;
 };
 
 const candidatesForJob = (job: FetchJob): string[] => {
@@ -64,17 +75,20 @@ export async function isJobCached(job: FetchJob): Promise<boolean> {
   if (!cacheName) return false;
   try {
     const cache = await caches.open(cacheName);
-    for (const candidate of candidatesForJob(job)) {
-      const hit = await cache.match(candidate);
+    // The ONNX engine keys single-part models on the primary URL; check
+    // that key first so a prefetched entry counts as cached for the engine.
+    const keys =
+      job.format === 'onnx' || job.format === 'json'
+        ? [onnxModelCacheKey([job.url]), ...candidatesForJob(job)]
+        : candidatesForJob(job);
+    for (const key of Array.from(new Set(keys))) {
+      const hit = await cache.match(key);
       if (!hit) continue;
       const blob = await hit.blob();
       if (blob.size <= 0) continue;
-      if (job.format === 'vrm') {
-        const head = await blob.slice(0, 4).arrayBuffer();
-        if (!isValidGlbBytes(head)) {
-          await cache.delete(candidate);
-          continue;
-        }
+      if (!isValidPayload(job, await blob.arrayBuffer())) {
+        await cache.delete(key);
+        continue;
       }
       return true;
     }
@@ -99,17 +113,18 @@ export async function prefetchModel(
   if (cacheName) {
     try {
       const cache = await caches.open(cacheName);
-      for (const candidate of candidates) {
-        const hit = await cache.match(candidate);
+      const keys =
+        job.format === 'onnx' || job.format === 'json'
+          ? [onnxModelCacheKey([job.url]), ...candidates]
+          : candidates;
+      for (const key of Array.from(new Set(keys))) {
+        const hit = await cache.match(key);
         if (!hit) continue;
         const blob = await hit.blob();
         if (blob.size <= 0) continue;
-        if (job.format === 'vrm') {
-          const head = await blob.slice(0, 4).arrayBuffer();
-          if (!isValidGlbBytes(head)) {
-            await cache.delete(candidate);
-            continue;
-          }
+        if (!isValidPayload(job, await blob.arrayBuffer())) {
+          await cache.delete(key);
+          continue;
         }
         onProgress?.({ loadedBytes: blob.size, totalBytes: blob.size, percent: 100 });
         return URL.createObjectURL(blob);
@@ -119,75 +134,86 @@ export async function prefetchModel(
     }
   }
 
-  let res: Response | null = null;
-  let lastErr: unknown = null;
-  for (const candidate of candidates) {
-    try {
-      const attempt = await fetch(candidate, {
-        signal,
-        headers: fetchHeadersForUrl(candidate),
-      });
-      if (attempt.ok) {
-        res = attempt;
-        break;
+  const readBody = async (res: Response): Promise<ArrayBuffer> => {
+    const lenHeader = res.headers.get('Content-Length');
+    const totalBytes = lenHeader && /^\d+$/.test(lenHeader) ? Number(lenHeader) : null;
+    if (res.body) {
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          loaded += value.byteLength;
+          onProgress?.({
+            loadedBytes: loaded,
+            totalBytes,
+            percent: totalBytes && totalBytes > 0 ? Math.round((loaded / totalBytes) * 100) : null,
+          });
+        }
       }
-      lastErr = new Error(`HTTP ${attempt.status} while fetching ${job.name}`);
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      lastErr = err;
-    }
-  }
-  if (!res) {
-    throw lastErr instanceof Error ? lastErr : new Error(`Download failed for ${job.name}`);
-  }
-
-  const lenHeader = res.headers.get('Content-Length');
-  const totalBytes = lenHeader && /^\d+$/.test(lenHeader) ? Number(lenHeader) : null;
-  let buffer: ArrayBuffer;
-
-  if (res.body) {
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let loaded = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        loaded += value.byteLength;
-        onProgress?.({
-          loadedBytes: loaded,
-          totalBytes,
-          percent: totalBytes && totalBytes > 0 ? Math.round((loaded / totalBytes) * 100) : null,
-        });
+      const merged = new Uint8Array(loaded);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
       }
+      return merged.buffer;
     }
-    const merged = new Uint8Array(loaded);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    buffer = merged.buffer;
-  } else {
-    buffer = await res.arrayBuffer();
+    const buffer = await res.arrayBuffer();
     onProgress?.({
       loadedBytes: buffer.byteLength,
       totalBytes: totalBytes ?? buffer.byteLength,
       percent: 100,
     });
-  }
+    return buffer;
+  };
 
-  if (job.format === 'vrm' && !isValidGlbBytes(buffer)) {
-    throw new Error(`Downloaded ${job.name} payload is not a valid VRM/GLB binary`);
+  // Try each candidate (primary, fallback, GitHub API mirror) in turn.
+  // A candidate that returns an invalid payload (e.g. an HTML error page
+  // with HTTP 200) must not be cached — fall through to the next one.
+  let buffer: ArrayBuffer | null = null;
+  let lastErr: unknown = null;
+  for (const candidate of candidates) {
+    let res: Response;
+    try {
+      res = await fetch(candidate, {
+        signal,
+        headers: fetchHeadersForUrl(candidate),
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      lastErr = err;
+      continue;
+    }
+    if (!res.ok) {
+      lastErr = new Error(`HTTP ${res.status} while fetching ${job.name}`);
+      continue;
+    }
+    const attemptBuffer = await readBody(res);
+    if (!isValidPayload(job, attemptBuffer)) {
+      lastErr = new Error(`Downloaded ${job.name} payload is not a valid ${job.format} file`);
+      continue;
+    }
+    buffer = attemptBuffer;
+    break;
+  }
+  if (!buffer) {
+    throw lastErr instanceof Error ? lastErr : new Error(`Download failed for ${job.name}`);
   }
 
   const mime = job.format === 'vrm' ? 'model/gltf-binary' : 'application/octet-stream';
   if (cacheName) {
     try {
       const cache = await caches.open(cacheName);
+      // Cache under the primary URL key (the key the ONNX engine looks up),
+      // regardless of which candidate actually served the bytes.
+      const cacheKey =
+        job.format === 'onnx' || job.format === 'json' ? onnxModelCacheKey([job.url]) : job.url;
       await cache.put(
-        job.url,
+        cacheKey,
         new Response(buffer.slice(0), {
           headers: { 'Content-Type': mime },
         }),
@@ -206,8 +232,12 @@ export async function evictModel(job: FetchJob): Promise<void> {
   if (!cacheName) return;
   try {
     const cache = await caches.open(cacheName);
-    for (const candidate of candidatesForJob(job)) {
-      await cache.delete(candidate);
+    const keys =
+      job.format === 'onnx' || job.format === 'json'
+        ? [onnxModelCacheKey([job.url]), ...candidatesForJob(job)]
+        : candidatesForJob(job);
+    for (const key of Array.from(new Set(keys))) {
+      await cache.delete(key);
     }
   } catch {
     // Ignore — cache may be unavailable or already empty.

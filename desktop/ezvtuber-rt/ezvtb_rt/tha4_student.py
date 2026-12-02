@@ -84,9 +84,9 @@ class THA4StudentEngines():
         self.body_morpher.inputs[2].htod(stream)
         
         # Stage 1: Face Morpher (pose only, generates 128x128 face)
-        face_pose_hash = hash(str(face_pose))
+        face_pose_key = str(face_pose)
         face_cached = None if self.cacher is None else \
-            self.cacher.get(face_pose_hash)
+            self.cacher.get(face_pose_key)
         face_cached = face_cached[0] if face_cached is not None else None
         
         self.cachestream.synchronize()
@@ -105,7 +105,7 @@ class THA4StudentEngines():
             
             if self.cacher is not None:
                 self.cachestream.wait_for_event(self.finishedFaceMorpher)
-                self.cacher.put(face_pose_hash, [self.face_morpher.outputs[0]])
+                self.cacher.put(face_pose_key, [self.face_morpher.outputs[0]])
         
             self.body_morpher.inputs[1].bridgeFrom(self.face_morpher.outputs[0], stream)
 

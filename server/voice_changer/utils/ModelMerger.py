@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from const import MAX_SLOT_NUM, VoiceChangerType
 from voice_changer.utils.ModelPaths import validate_slot
@@ -24,6 +24,9 @@ class ModelMergerRequest(BaseModel):
     voiceChangerType: VoiceChangerType
     command: Literal["mix"]
     files: list[MergeElement] = Field(min_length=1, max_length=MAX_SLOT_NUM)
+    # Optional destination slot. When omitted, the legacy default
+    # (MAX_SLOT_NUM - 1) is used, but only if it is still empty.
+    slot: int | None = None
 
     @field_validator("files")
     @classmethod
@@ -32,6 +35,33 @@ class ModelMergerRequest(BaseModel):
         if len(slots) != len(set(slots)):
             raise ValueError("a model slot may only be merged once")
         return values
+
+    @field_validator("slot")
+    @classmethod
+    def _validate_slot(cls, value: int | None) -> int | None:
+        return None if value is None else validate_slot(value)
+
+    @model_validator(mode="after")
+    def _target_must_not_be_a_source(self):
+        if self.slot is not None and any(f.slotIndex == self.slot for f in self.files):
+            raise ValueError("merge target slot must not be one of the source slots")
+        return self
+
+
+def resolve_merge_target_slot(request: ModelMergerRequest, occupied_slots: set[int]) -> int:
+    """Pick the merge destination without silently overwriting a model.
+
+    Defaults to the legacy slot (MAX_SLOT_NUM - 1) for backward
+    compatibility, but refuses to install over an occupied slot — the
+    caller must pass an explicit empty ``slot`` or delete the occupant.
+    """
+    slot = request.slot if request.slot is not None else MAX_SLOT_NUM - 1
+    if slot in occupied_slots:
+        raise ValueError(
+            f"model slot {slot} is already occupied; choose another slot "
+            "or delete the existing model first"
+        )
+    return slot
 
 
 _METADATA_KEYS = ("config", "params", "version", "sr", "f0", "info", "embedder_name", "embedder_output_layer")

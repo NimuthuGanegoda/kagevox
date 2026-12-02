@@ -170,11 +170,11 @@ class THA3Engines():
         self.editor.inputs[3].htod(stream)
 
         # Compute hashes for cache lookup
-        morpher_hash = hash(str(pose[0, :12+27]))
-        morpher_cached = None if self.cacher is None else self.cacher.get(morpher_hash)
-        combiner_hash = hash(str(pose[0, :12]))
+        morpher_key = str(pose[0, :12+27])
+        morpher_cached = None if self.cacher is None else self.cacher.get(morpher_key)
+        combiner_key = str(pose[0, :12])
         if self.use_eyebrow:
-            combiner_cached = None if self.cacher is None else self.cacher.get(combiner_hash)
+            combiner_cached = None if self.cacher is None else self.cacher.get(combiner_key)
         else:
             combiner_cached = None
 
@@ -238,7 +238,7 @@ class THA3Engines():
             # Cache morpher results (compress and store)
             if self.cacher is not None:
                 self.cachestream.wait_for_event(self.finishedMorpher)
-                self.cacher.put(morpher_hash, [self.morpher.outputs[0], self.morpher.outputs[1]])
+                self.cacher.put(morpher_key, [self.morpher.outputs[0], self.morpher.outputs[1]])
 
         else:
             # Path 3: No cache hits - execute full pipeline
@@ -275,11 +275,11 @@ class THA3Engines():
             if self.cacher is not None:
                 # Cache combiner results (compress and store)
                 self.cachestream.wait_for_event(self.finishedCombiner)
-                self.cacher.put(combiner_hash, [self.combiner.outputs[0], self.combiner.outputs[1]])
+                self.cacher.put(combiner_key, [self.combiner.outputs[0], self.combiner.outputs[1]])
 
                 # Cache morpher results (compress and store)
                 self.cachestream.wait_for_event(self.finishedMorpher)
-                self.cacher.put(morpher_hash, [self.morpher.outputs[0], self.morpher.outputs[1]])
+                self.cacher.put(morpher_key, [self.morpher.outputs[0], self.morpher.outputs[1]])
 
         # Fetch output on stream (serial with inference)
         self.editor.outputs[1].dtoh(stream)

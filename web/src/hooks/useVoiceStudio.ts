@@ -33,6 +33,7 @@ import {
   convertBufferViaServer,
   extractMonoFloat32,
 } from '../audio/voiceEngine';
+import { NEURAL_CAPTURE_PROCESSOR, NEURAL_CAPTURE_SOURCE } from '../audio/neuralCapture';
 import { concatFloat32, encodeWav, renderOfflineDsp } from '../audio/wavEncoder';
 import type { CharacterPersona } from '../studio/characterPersonas';
 
@@ -210,7 +211,7 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
   const onnxLiveActiveRef = useRef<boolean>(false);
   const onnxLiveStreamRef = useRef<MediaStream | null>(null);
   const onnxLiveCtxRef = useRef<AudioContext | null>(null);
-  const onnxLiveProcRef = useRef<ScriptProcessorNode | null>(null);
+  const onnxLiveProcRef = useRef<AudioNode | null>(null);
   const onnxLiveQueueRef = useRef<Array<{ pcm: Float32Array; sampleRate: number }>>([]);
   const onnxLiveProcessingRef = useRef<boolean>(false);
   const onnxTuneRef = useRef<number>(onnxTune);
@@ -779,13 +780,11 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
         await ctx.resume();
       }
       const src = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(2048, 1, 1);
       const silentGain = ctx.createGain();
       silentGain.gain.value = 0;
 
       onnxLiveStreamRef.current = stream;
       onnxLiveCtxRef.current = ctx;
-      onnxLiveProcRef.current = proc;
       onnxLiveActiveRef.current = true;
       onnxLiveQueueRef.current = [];
       onnxLiveProcessingRef.current = false;
@@ -794,8 +793,9 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
       setOnnxStatus('Live Neural ONNX listening — speak naturally; each phrase converts automatically.');
 
       const sr = ctx.sampleRate;
-      const preRollMax = 4; // ~170ms pre-roll
+      const preRollBudgetSamples = Math.floor(sr * 0.17); // ~170ms pre-roll, block-size independent
       const preRoll: Float32Array[] = [];
+      let preRollSamples = 0;
       let phraseChunks: Float32Array[] = [];
       let speechSamples = 0;
       let silenceSamples = 0;
@@ -879,9 +879,8 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
         speaking = false;
       };
 
-      proc.onaudioprocess = (ev) => {
+      const handleChunk = (inp: Float32Array) => {
         if (!onnxLiveActiveRef.current) return;
-        const inp = ev.inputBuffer.getChannelData(0);
         let sumSq = 0;
         let peak = 0;
         for (let i = 0; i < inp.length; i++) {
@@ -896,11 +895,14 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
         const copy = new Float32Array(inp);
         if (!speaking) {
           preRoll.push(copy);
-          if (preRoll.length > preRollMax) preRoll.shift();
+          preRollSamples += copy.length;
+          while (preRollSamples > preRollBudgetSamples && preRoll.length > 1) {
+            preRollSamples -= preRoll.shift()!.length;
+          }
           if (rms >= speechRmsThresh) {
             speaking = true;
             phraseChunks = [...preRoll];
-            speechSamples = copy.length;
+            speechSamples = preRollSamples;
             silenceSamples = 0;
           }
         } else {
@@ -911,15 +913,48 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
           } else {
             silenceSamples += copy.length;
           }
-          const totalSamples = phraseChunks.length * copy.length;
+          const totalSamples = phraseChunks.reduce((sum, chunk) => sum + chunk.length, 0);
           if (silenceSamples >= endSilenceSamples || totalSamples >= maxPhraseSamples) {
             flushPhrase();
           }
         }
       };
 
-      src.connect(proc);
-      proc.connect(silentGain);
+      // Prefer the AudioWorklet capture node (off the main thread);
+      // fall back to ScriptProcessor only where worklets are unavailable.
+      let captureNode: AudioNode | null = null;
+      if (typeof ctx.audioWorklet !== 'undefined' && typeof AudioWorkletNode !== 'undefined') {
+        try {
+          const moduleUrl = URL.createObjectURL(
+            new Blob([NEURAL_CAPTURE_SOURCE], { type: 'text/javascript' }),
+          );
+          try {
+            await ctx.audioWorklet.addModule(moduleUrl);
+          } finally {
+            URL.revokeObjectURL(moduleUrl);
+          }
+          const node = new AudioWorkletNode(ctx, NEURAL_CAPTURE_PROCESSOR, {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [1],
+          });
+          node.port.onmessage = (event: MessageEvent) => {
+            if (event.data instanceof Float32Array) handleChunk(event.data);
+          };
+          captureNode = node;
+        } catch {
+          captureNode = null;
+        }
+      }
+      if (!captureNode) {
+        const proc = ctx.createScriptProcessor(2048, 1, 1);
+        proc.onaudioprocess = (ev) => handleChunk(ev.inputBuffer.getChannelData(0));
+        captureNode = proc;
+      }
+      onnxLiveProcRef.current = captureNode;
+
+      src.connect(captureNode);
+      captureNode.connect(silentGain);
       silentGain.connect(ctx.destination);
       await refreshMics();
     } catch (err) {

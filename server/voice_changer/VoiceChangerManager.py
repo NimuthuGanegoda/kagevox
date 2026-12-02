@@ -11,13 +11,13 @@ from voice_changer.Local.ServerDevice import ServerDevice, ServerDeviceCallbacks
 from voice_changer.ModelSlotManager import ModelSlotManager
 from voice_changer.RVC.RVCModelMerger import RVCModelMerger
 from voice_changer.VoiceChanger import VoiceChanger
-from const import STORED_SETTING_FILE, UPLOAD_DIR, SOUNDBOARD_DIR, StaticSlot, MAX_SLOT_NUM
+from const import STORED_SETTING_FILE, UPLOAD_DIR, SOUNDBOARD_DIR, StaticSlot
 from voice_changer.VoiceChangerV2 import VoiceChangerV2
 from voice_changer.utils.LoadModelParams import LoadModelParamFile, LoadModelParams
 from voice_changer.utils.ModelImport import install_model
 from voice_changer.utils.PresetManager import PRESET_ALLOWED_KEYS, PresetManager
 from voice_changer.utils.Soundboard import Soundboard
-from voice_changer.utils.ModelMerger import ModelMergerRequest
+from voice_changer.utils.ModelMerger import ModelMergerRequest, resolve_merge_target_slot
 from voice_changer.utils.ModelPaths import MAX_MODEL_SLOTS
 from voice_changer.utils.SettingValidation import finite_float, strict_int
 from voice_changer.utils.VoiceChangerModel import AudioInOut
@@ -551,7 +551,12 @@ class VoiceChangerManager(ServerDeviceCallbacks):
             req = ModelMergerRequest.model_validate(json.loads(request))
             if req.voiceChangerType != "RVC":
                 raise ValueError("only RVC model merging is supported")
-            slot = MAX_SLOT_NUM - 1
+            occupied = {
+                info.slotIndex
+                for info in self.modelSlotManager.getAllSlotInfo()
+                if isinstance(info.slotIndex, int) and info.voiceChangerType is not None
+            }
+            slot = resolve_merge_target_slot(req, occupied)
             merged = RVCModelMerger.merge_models(self.params, req, slot)
             load_param = LoadModelParams(
                 voiceChangerType="RVC", slot=slot, isSampleMode=False, sampleId="",

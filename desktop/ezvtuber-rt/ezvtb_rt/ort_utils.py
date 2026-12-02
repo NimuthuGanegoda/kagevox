@@ -1,10 +1,26 @@
 import os
+import warnings
 from datetime import datetime
 import onnxruntime as ort
 
 
 def _ts():
     return datetime.now().strftime('[%m/%d/%Y-%H:%M:%S]')
+
+
+# Provider of the most recently created session, so launchers and
+# diagnostics can surface a silent CPU fallback without re-inspecting
+# every session object.
+_LAST_PROVIDER = None
+
+
+def get_last_provider():
+    """Return the active provider of the last session created, or None."""
+    return _LAST_PROVIDER
+
+
+def _strict_mode():
+    return os.environ.get('KAGEVOX_ORT_STRICT', '').strip().lower() in ('1', 'true', 'yes')
 
 
 _PROVIDER_TO_DEVICE = {
@@ -73,6 +89,24 @@ def createORTSession(model_path: str, device_id: int = 0):
         print(f'{_ts()} [ORT] Falling back to CPU...')
         session = ort.InferenceSession(model_path, sess_options=options, providers=['CPUExecutionProvider'])
 
+    active_provider = session.get_providers()[0]
+    global _LAST_PROVIDER
+    _LAST_PROVIDER = active_provider
     print(f'{_ts()} [ORT] Completed loading session: {filename}')
-    print(f'{_ts()} [ORT] Active provider: {session.get_providers()[0]}')
+    print(f'{_ts()} [ORT] Active provider: {active_provider}')
+
+    if active_provider == 'CPUExecutionProvider' and len(providers) > 1:
+        # A GPU-capable provider was requested but the session landed on
+        # CPU — frame generation will be slow and the user should know why.
+        message = (
+            f'ONNX Runtime fell back to CPUExecutionProvider for {filename} '
+            f'(requested: {", ".join(providers)}). GPU acceleration is not '
+            'active; expect slow frame generation. Check GPU drivers and '
+            'that the matching onnxruntime build is installed.'
+        )
+        print(f'{_ts()} [ORT] WARNING: {message}')
+        if _strict_mode():
+            raise RuntimeError(message)
+        warnings.warn(message, RuntimeWarning, stacklevel=2)
+
     return session

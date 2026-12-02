@@ -231,7 +231,7 @@ class CoreTRT:
         # THA cache lookup for the last pose only (matches ORT semantics)
         if self.cacher is not None:
             self.cache_stream.synchronize()
-            cached_output = self.cacher.get(hash(str(tha_pose)))
+            cached_output = self.cacher.get(str(tha_pose))
             if cached_output is not None:
                 np.copyto(tha_mem_res.host, cached_output)
                 tha_mem_res.htod(self.main_stream)
@@ -242,7 +242,7 @@ class CoreTRT:
             tha_mem_res.dtoh(self.main_stream)
             self.main_stream.synchronize()
             if self.cacher is not None:
-                self.cacher.put(hash(str(tha_pose)), tha_mem_res.host)
+                self.cacher.put(str(tha_pose), tha_mem_res.host)
 
         # If no RIFE and no SR, just return THA result
         if self.rife is None and self.sr is None and self.sr_a4k is None:
@@ -263,7 +263,7 @@ class CoreTRT:
                 self.main_stream.synchronize()
             else:
                 if self.cacher is not None:
-                    cached_rife = [self.cacher.get(hash(str(p))) for p in poses[:-1]]
+                    cached_rife = [self.cacher.get(str(p)) for p in poses[:-1]]
                 else:
                     cached_rife = [None] * (len(poses) -1)
                 if all(x is None for x in cached_rife): # No cached frames
@@ -375,7 +375,7 @@ class CoreTRT:
                     self.main_stream.synchronize()
                 if self.cacher is not None:
                     for i in range(1, len(poses) -1):
-                        self.cacher.put(hash(str(poses[i])), rife_mem_res.host[i])
+                        self.cacher.put(str(poses[i]), rife_mem_res.host[i])
             # Track last THA output for future interpolation
             self.last_tha_output = np.copy(tha_mem_res.host)
         else:
@@ -397,7 +397,7 @@ class CoreTRT:
         if len(poses) == 1:
             for i in range(to_sr_images.shape[0] - 1):
                 sr_results.append(self.a4k_infer_bgra(to_sr_images[i]))
-            hs = hash(str(poses[0]))
+            hs = str(poses[0])
             cached_sr = self.sr_cacher.get(hs) if self.sr_cacher is not None else None
             if cached_sr is not None:
                 sr_results.append(cached_sr)
@@ -408,7 +408,7 @@ class CoreTRT:
         else:
             assert to_sr_images.shape[0] == len(poses)
             for i in range(len(poses)):
-                hs = hash(str(poses[i]))
+                hs = str(poses[i])
                 cached_sr = self.sr_cacher.get(hs) if self.sr_cacher is not None else None
                 if cached_sr is not None:
                     sr_results.append(cached_sr)
@@ -434,7 +434,7 @@ class CoreTRT:
     def sr_trt_process(self, poses: List[np.ndarray], rife_mem_res: HostDeviceMem)-> np.ndarray:
         # Special handling when only one pose was provided
         if len(poses) == 1:
-            hs = hash(str(poses[0]))
+            hs = str(poses[0])
             cached_sr = None if self.sr_cacher is None else self.sr_cacher.get(hs)
             if cached_sr is not None: # SR cache hit
                 # Run SR on remaining frames only
@@ -470,7 +470,7 @@ class CoreTRT:
             sr_results = [None] * len(poses)
             to_sr_images = []
             for i in range(len(poses)):
-                hs = hash(str(poses[i]))
+                hs = str(poses[i])
                 sr_results[i] = None if self.sr_cacher is None else self.sr_cacher.get(hs)
                 if sr_results[i] is None:
                     to_sr_images.append(rife_mem_res.host[i])
@@ -493,7 +493,7 @@ class CoreTRT:
                     if sr_results[i] is None:
                         sr_results[i] = np.copy(self.sr.outputs[0].host[sr_output_idx])
                         if self.sr_cacher is not None:
-                            self.sr_cacher.put(hash(str(poses[i])), sr_results[i])
+                            self.sr_cacher.put(str(poses[i]), sr_results[i])
                         sr_output_idx += 1
                 out = np.stack(sr_results, axis=0)
                 _mark_interpolated_frames(out)

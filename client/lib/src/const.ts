@@ -611,4 +611,6 @@ export type MergeModelRequest = {
     voiceChangerType: VoiceChangerType;
     command: "mix";
     files: MergeElement[];
+    /** Optional destination slot; defaults to the server's legacy merge slot when empty. */
+    slot?: number;
 };

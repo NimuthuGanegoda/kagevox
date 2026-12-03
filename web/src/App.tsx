@@ -2205,6 +2205,7 @@ function App() {
                 KV
               </span>
               <span className="kv-title">KageVox</span>
+              <span className="beta-badge">BETA 01</span>
             </div>
 
             <div className="kv-nav-pills" role="tablist" aria-label="Workspace view">
@@ -2215,7 +2216,7 @@ function App() {
                 className={`kv-nav-pill ${viewMode === 'studio' ? 'active' : ''}`}
                 onClick={() => setViewMode('studio')}
               >
-                Studio
+                Live studio
               </button>
               <button
                 type="button"
@@ -2224,7 +2225,7 @@ function App() {
                 className={`kv-nav-pill ${viewMode === 'voice' ? 'active' : ''}`}
                 onClick={() => setViewMode('voice')}
               >
-                Voice Lab
+                Voice tools
               </button>
             </div>
           </div>
@@ -3091,7 +3092,15 @@ function App() {
           onDragLeave={handleStageDragLeave}
           onDrop={handleStageDrop}
         >
-          {!cleanMode && viewMode === 'studio' && <div className="studio-stage-heading"><span className="studio-eyebrow">KAGEVOX STUDIO</span><h1>A stage of your own.</h1><p>Choose an avatar. Find your sound.</p></div>}
+          {!cleanMode && viewMode === 'studio' && (
+            <div className="studio-stage-heading">
+              <div><span className="studio-eyebrow">LIVE WORKSPACE</span><h1>{activeAvatarName}</h1>
+              <p>{activeRendererTag} avatar · Voice and motion in one place</p></div>
+              <span className={`studio-preview-status ${vtuber.isLoaded && vtuber.isTracking ? 'live' : ''}`}>
+                <span className="session-dot" />{vtuber.isLoaded && vtuber.isTracking ? 'Tracking live' : 'Preview'}
+              </span>
+            </div>
+          )}
           {cleanMode && (
             <button type="button" className="kv-exit-clean" onClick={() => setCleanMode(false)}>
               <EyeIcon size={14} />
@@ -3411,6 +3420,15 @@ function App() {
           </aside>
         )}
       </div>
+      {!cleanMode && (
+        <footer className="studio-session-bar" aria-label="Session status">
+          <span><span className={`session-dot ${voice.telemetry.running ? 'live' : ''}`} />
+            {voice.telemetry.running ? 'Voice live' : 'Microphone off'}</span>
+          <span>{voice.telemetry.running ? voice.telemetry.engineKind : 'Engine idle'}</span>
+          <span>{voice.telemetry.running ? `${(voice.telemetry.sampleRate / 1000).toFixed(1)} kHz · ~${voice.telemetry.latencyMs} ms estimated` : 'Start your microphone to check latency'}</span>
+          <span className="session-camera">{vtuber.isLoaded && vtuber.isTracking ? `Camera tracking · ${vtuber.fps} FPS` : vtuber.isLoaded ? 'Camera paused' : 'Camera off'}</span>
+        </footer>
+      )}
     </div>
   );
 }

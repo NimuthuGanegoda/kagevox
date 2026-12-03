@@ -109,20 +109,13 @@ export function Oscilloscope({
         }
         ctx.stroke();
       } else {
-        // Static zero-CPU idle carrier trace (drawn once, 0 FPS at idle)
+        // Idle has no signal: show a flat trace instead of simulated audio.
         ctx.beginPath();
-        ctx.strokeStyle = trace;
+        ctx.strokeStyle = dryColor;
         ctx.globalAlpha = 0.58;
         ctx.lineWidth = 1.65;
-        const steps = 120;
-        for (let i = 0; i <= steps; i++) {
-          const x = (i / steps) * w;
-          const t = (i / steps) * Math.PI * 5;
-          const env = 0.25 + 0.75 * Math.sin((i / steps) * Math.PI);
-          const y = h / 2 + Math.sin(t) * 11 * env + Math.sin(t * 2.1 + 1.2) * 5 * env;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }

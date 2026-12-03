@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { VOICE_PRESETS } from "../audio/dspCore";
-import type { VoiceStudioApi } from "../hooks/useVoiceStudio";
+import { formatDb, meterPercent, type VoiceStudioApi } from "../hooks/useVoiceStudio";
+import { Oscilloscope } from "./Oscilloscope";
 import { BROWSER_ONNX_MODELS } from "../audio/onnxRvcEngine";
 import { CommunityRvcPanel } from "./CommunityRvcPanel";
 
@@ -43,11 +44,11 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
     <section className="studio-voice" aria-label="Voice studio">
       <header className="studio-panel-heading">
         <div>
-          <span className="studio-eyebrow">YOUR SOUND</span>
+          <span className="studio-eyebrow">VOICE ENGINE</span>
           <h2>Voice studio</h2>
         </div>
         <span className={`studio-status ${running ? "live" : ""}`}>
-          {running ? "Live" : "Ready"}
+          {voice.onnxBusy ? "Preparing" : running ? "Live" : "Standby"}
         </span>
       </header>
       <div
@@ -82,9 +83,18 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
         </p>
       )}
       <div className="studio-voice-body" hidden={tab !== "live"}>
-        <p className="studio-description">
-          Continuous microphone processing, connected to your avatar.
-        </p>
+        <div className="studio-signal-card" aria-label="Live audio signal">
+          <div className="studio-signal-heading"><span>Audio signal</span><span>{running ? 'LIVE' : 'NO SIGNAL'}</span></div>
+          <Oscilloscope inputAnalyser={voice.analysers.input} outputAnalyser={voice.analysers.output}
+            running={running} bypass={voice.params.bypass} lowSpec={voice.lowSpecMode} />
+          <div className="studio-signal-meters">
+            {([['Input', voice.telemetry.inPeak], ['Output', voice.telemetry.outPeak]] as const).map(([label, peak]) => (
+              <div key={label}><div className="studio-signal-heading"><span>{label}</span><span>{formatDb(running ? peak : 0)}</span></div>
+                <div className="studio-signal-track"><span style={{ width: `${running ? meterPercent(peak) : 0}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </div>
         <label className="studio-field">
           Live processor
           <select
@@ -305,10 +315,10 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
             Neural stream stopped: {voice.telemetry.neuralError}
           </p>
         )}
-        <p className="studio-footnote">
-          Processed audio feeds avatar lip-sync and stage recording. For
-          Discord, share browser-tab audio or use a native virtual-audio device.
-        </p>
+        <details className="studio-routing-guide">
+          <summary>Route audio to OBS or Discord</summary>
+          <p className="studio-footnote">Your processed voice feeds avatar lip-sync and stage recording. To send it to another app, use a virtual-audio device on Windows, or share browser-tab audio. Selecting a microphone in Discord does not automatically route this output.</p>
+        </details>
       </div>
       <div hidden={tab !== "clip"}>
         <CommunityRvcPanel open />

@@ -13,7 +13,11 @@ interface Props {
 /** The everyday workflow; experimental/native controls stay behind an explicit disclosure. */
 export function FocusedVoicePanel({ voice, advanced }: Props) {
   const [tab, setTab] = useState<"live" | "clip">("live");
-  const [liveMode, setLiveMode] = useState<"browser" | "onnx">("onnx");
+  const [preferredLiveMode, setPreferredLiveMode] = useState<"browser" | "onnx">("browser");
+  const liveMode: "browser" | "onnx" =
+    voice.mode === "onnx" || voice.mode === "browser"
+      ? voice.mode
+      : preferredLiveMode;
   const startPending = useRef(false);
   useEffect(() => {
     if (
@@ -26,7 +30,8 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
     }
   }, [voice, liveMode]);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const running = voice.telemetry.running || voice.clipPlaying;
+  const running =
+    voice.telemetry.running || voice.clipPlaying || voice.onnxLiveStreaming;
   const neural = liveMode === "onnx";
   const presets = VOICE_PRESETS.filter((p) =>
     [
@@ -101,12 +106,14 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
             aria-label="Live processor"
             value={liveMode}
             disabled={running || voice.onnxBusy}
-            onChange={(event) =>
-              setLiveMode(event.target.value as "browser" | "onnx")
-            }
+            onChange={(event) => {
+              const next = event.target.value as "browser" | "onnx";
+              setPreferredLiveMode(next);
+              voice.setMode(next);
+            }}
           >
-            <option value="onnx">Neural voice · WebGPU / CPU fallback</option>
-            <option value="browser">Microphone effects · AudioWorklet</option>
+            <option value="browser">Microphone effects · Instant AudioWorklet</option>
+            <option value="onnx">Neural voice · WebGPU / CPU (~234 MB first use)</option>
           </select>
         </label>
         {neural ? (
@@ -135,8 +142,9 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
               </select>
             </label>
             <p className="studio-footnote">
-              First use downloads model weights. GPU speed and model
-              compatibility must be checked on this device.
+              First use downloads ~234 MB (ContentVec FP16 + voice model, cached
+              once in your browser). Fast WebGPU streams continuously; CPU uses
+              phrase mode automatically.
             </p>
             <label className="studio-field">
               Capture buffer
@@ -244,7 +252,11 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
             onChange={(e) => {
               voice.setInputVoiceProfile("manual");
               if (neural) voice.setOnnxTune(Number(e.target.value));
-              else voice.updateParams({ semitones: Number(e.target.value) });
+              else
+                voice.updateParams({
+                  semitones: Number(e.target.value),
+                  bypass: false,
+                });
             }}
           />
         </label>
@@ -272,13 +284,47 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
               : "Start microphone"}
         </button>
         {voice.onnxBusy && (
-          <button
-            type="button"
-            className="studio-advanced-toggle"
-            onClick={voice.cancelNeuralPreparation}
-          >
-            Cancel preparation
-          </button>
+          <div className="studio-progress-card" role="status" aria-live="polite">
+            <div className="studio-progress-top">
+              <span>{voice.onnxProgress?.stage ?? "Preparing voice model…"}</span>
+              <span className="mono">
+                {voice.onnxProgress?.percent !== null &&
+                voice.onnxProgress?.percent !== undefined
+                  ? `${voice.onnxProgress.percent}%`
+                  : "…"}
+              </span>
+            </div>
+            <div className="studio-progress-track">
+              <span
+                className={
+                  voice.onnxProgress?.percent === null ||
+                  voice.onnxProgress?.percent === undefined
+                    ? "indeterminate"
+                    : ""
+                }
+                style={
+                  voice.onnxProgress?.percent !== null &&
+                  voice.onnxProgress?.percent !== undefined
+                    ? { width: `${voice.onnxProgress.percent}%` }
+                    : undefined
+                }
+              />
+            </div>
+            {voice.onnxProgress?.totalMb !== null &&
+              voice.onnxProgress?.totalMb !== undefined && (
+                <span className="studio-footnote">
+                  {voice.onnxProgress.loadedMb.toFixed(1)} /{" "}
+                  {voice.onnxProgress.totalMb.toFixed(0)} MB cached locally
+                </span>
+              )}
+            <button
+              type="button"
+              className="studio-cancel-btn"
+              onClick={voice.cancelNeuralPreparation}
+            >
+              Cancel preparation
+            </button>
+          </div>
         )}
         <label className="studio-check">
           <input

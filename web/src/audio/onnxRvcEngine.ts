@@ -26,6 +26,8 @@ export type OnnxVoiceModel = {
 export type PitchMethod = "yin" | "crepe";
 
 export const CONTENTVEC_ONNX_URL =
+  "https://huggingface.co/wok000/weights_gpl/resolve/main/content-vec/contentvec-h.onnx";
+export const CONTENTVEC_FP32_ONNX_URL =
   "https://huggingface.co/wok000/weights_gpl/resolve/main/content-vec/contentvec-f.onnx";
 export const CREPE_TINY_ONNX_URL = "https://huggingface.co/wok000/weights/resolve/main/crepe/onnx/tiny.onnx";
 
@@ -419,6 +421,16 @@ export const fetchCachedModelBuffer = async (
   const partBuffers: Uint8Array[] = [];
   let cumulativeLoaded = 0;
   let estimatedTotal: number | null = null;
+  let lastReportedBytes = -1;
+  let lastReportedAt = 0;
+  const emitProgress = (loaded: number, total: number | null, force = false) => {
+    if (!onProgress) return;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!force && loaded - lastReportedBytes < 524288 && now - lastReportedAt < 150) return;
+    lastReportedBytes = loaded;
+    lastReportedAt = now;
+    onProgress(loaded, total);
+  };
 
   for (let pIdx = 0; pIdx < urls.length; pIdx++) {
     const url = urls[pIdx]!;
@@ -444,42 +456,67 @@ export const fetchCachedModelBuffer = async (
 
     if (res.body) {
       const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
+      // Pre-allocate a single contiguous buffer when Content-Length is known to avoid 3x RAM spikes on large models.
+      let directBuf: Uint8Array | null = partTotal !== null && partTotal > 0 ? new Uint8Array(partTotal) : null;
+      const overflowChunks: Uint8Array[] = [];
       let partLoaded = 0;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         if (value) {
-          chunks.push(value);
+          if (directBuf && partLoaded + value.byteLength <= directBuf.byteLength) {
+            directBuf.set(value, partLoaded);
+          } else {
+            if (directBuf) {
+              if (partLoaded > 0) overflowChunks.push(directBuf.subarray(0, partLoaded));
+              directBuf = null;
+            }
+            overflowChunks.push(value);
+          }
           partLoaded += value.byteLength;
-          onProgress?.(cumulativeLoaded + partLoaded, estimatedTotal);
+          emitProgress(cumulativeLoaded + partLoaded, estimatedTotal);
         }
       }
-      const partMerged = new Uint8Array(partLoaded);
-      let offset = 0;
-      for (const chunk of chunks) {
-        partMerged.set(chunk, offset);
-        offset += chunk.byteLength;
+      let partMerged: Uint8Array;
+      if (directBuf) {
+        partMerged = partLoaded === directBuf.byteLength ? directBuf : directBuf.slice(0, partLoaded);
+      } else {
+        partMerged = new Uint8Array(partLoaded);
+        let offset = 0;
+        for (const chunk of overflowChunks) {
+          partMerged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
       }
       partBuffers.push(partMerged);
       cumulativeLoaded += partLoaded;
+      emitProgress(cumulativeLoaded, estimatedTotal ?? cumulativeLoaded, true);
     } else {
       const ab = await res.arrayBuffer();
       const u8 = new Uint8Array(ab);
       partBuffers.push(u8);
       cumulativeLoaded += u8.byteLength;
-      onProgress?.(cumulativeLoaded, estimatedTotal ?? cumulativeLoaded);
+      emitProgress(cumulativeLoaded, estimatedTotal ?? cumulativeLoaded, true);
     }
   }
 
   if (cumulativeLoaded === 0) throw new Error("The downloaded voice model is empty.");
-  const merged = new Uint8Array(cumulativeLoaded);
-  let writeOffset = 0;
-  for (const part of partBuffers) {
-    merged.set(part, writeOffset);
-    writeOffset += part.byteLength;
+  let merged: Uint8Array;
+  if (partBuffers.length === 1) {
+    merged = partBuffers[0]!;
+  } else {
+    merged = new Uint8Array(cumulativeLoaded);
+    let writeOffset = 0;
+    for (const part of partBuffers) {
+      merged.set(part, writeOffset);
+      writeOffset += part.byteLength;
+    }
   }
-  const buffer = merged.buffer;
+  const buffer = (
+    merged.byteOffset === 0 && merged.byteLength === merged.buffer.byteLength
+      ? merged.buffer
+      : merged.slice().buffer
+  ) as ArrayBuffer;
   // Validate BEFORE caching: persisting an invalid payload would poison
   // every future load (the cache-hit path returns it without re-checking
   // with ORT). ORT session creation remains the authoritative check.
@@ -492,7 +529,7 @@ export const fetchCachedModelBuffer = async (
       const cache = await caches.open(ONNX_MODEL_CACHE_NAME);
       await cache.put(
         cacheKey,
-        new Response(buffer.slice(0), {
+        new Response(merged.buffer === buffer && merged.byteOffset === 0 ? buffer : merged.slice(), {
           headers: { "Content-Type": "application/octet-stream" },
         }),
       );
@@ -503,16 +540,92 @@ export const fetchCachedModelBuffer = async (
   return buffer;
 };
 
-const extractMetadataNumber = (meta: Record<string, string> | undefined, key: string, fallback: number): number => {
-  const raw = meta?.["metadata"];
-  if (!raw) return fallback;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const v = parsed[key];
-    return typeof v === "number" && Number.isFinite(v) ? v : fallback;
-  } catch {
-    return fallback;
+const extractProtoMetadataProps = (bytes: ArrayBuffer): Record<string, string> => {
+  const b = new Uint8Array(bytes);
+  const out: Record<string, string> = {};
+  const td = new TextDecoder();
+  const readVarint = (pos: number): [number, number] | null => {
+    let v = 0;
+    let mul = 1;
+    while (pos < b.length) {
+      const x = b[pos++]!;
+      v += (x & 0x7f) * mul;
+      if ((x & 0x80) === 0) return [v, pos];
+      mul *= 128;
+      if (mul > 2 ** 53) return null;
+    }
+    return null;
+  };
+  let p = 0;
+  while (p < b.length) {
+    const keyRes = readVarint(p);
+    if (!keyRes) break;
+    const [key, nextP] = keyRes;
+    p = nextP;
+    const field = Math.floor(key / 8);
+    const wire = key & 7;
+    if (wire === 0) {
+      const vRes = readVarint(p);
+      if (!vRes) break;
+      p = vRes[1];
+    } else if (wire === 1) {
+      p += 8;
+    } else if (wire === 5) {
+      p += 4;
+    } else if (wire === 2) {
+      const lenRes = readVarint(p);
+      if (!lenRes) break;
+      const [n, start] = lenRes;
+      const end = start + n;
+      if (end > b.length) break;
+      if (field === 14) {
+        let sp = start;
+        let k = "";
+        let v = "";
+        while (sp < end) {
+          const sk = readVarint(sp);
+          if (!sk) break;
+          const [sKey, sNext] = sk;
+          sp = sNext;
+          const sf = Math.floor(sKey / 8);
+          const sw = sKey & 7;
+          if (sw === 2) {
+            const sl = readVarint(sp);
+            if (!sl) break;
+            const [sn, ss] = sl;
+            if (ss + sn > end) break;
+            const str = td.decode(b.subarray(ss, ss + sn));
+            if (sf === 1) k = str;
+            else if (sf === 2) v = str;
+            sp = ss + sn;
+          } else {
+            break;
+          }
+        }
+        if (k) out[k] = v;
+      }
+      p = end;
+    } else {
+      break;
+    }
   }
+  return out;
+};
+
+const extractMetadataNumber = (meta: Record<string, string> | undefined, key: string, fallback: number): number => {
+  for (const propName of ["metadata", "model_info"]) {
+    const raw = meta?.[propName];
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const v = parsed[key];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+      if (typeof v === "string" && /^\d+$/.test(v)) return Number(v);
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+  return fallback;
 };
 
 const getSessionInputType = (session: ort.InferenceSession, inputName: string): string | undefined => {
@@ -584,8 +697,26 @@ export class BrowserOnnxRvcEngine {
   ): Promise<void> {
     if (this.contentvecSession && typeof source === "string") return;
     ensureOrtEnv();
-    const bytes = typeof source === "string" ? await fetchCachedModelBuffer(source, onProgress) : source;
-    this.contentvecSession = await this.createSession(bytes);
+    if (this.contentvecSession) {
+      const prev = this.contentvecSession;
+      this.contentvecSession = null;
+      await prev.release().catch(() => {});
+    }
+    if (typeof source === "string") {
+      try {
+        const bytes = await fetchCachedModelBuffer(source, onProgress);
+        this.contentvecSession = await this.createSession(bytes);
+        return;
+      } catch (err) {
+        if (source === CONTENTVEC_ONNX_URL) {
+          const fallbackBytes = await fetchCachedModelBuffer(CONTENTVEC_FP32_ONNX_URL, onProgress);
+          this.contentvecSession = await this.createSession(fallbackBytes);
+          return;
+        }
+        throw err;
+      }
+    }
+    this.contentvecSession = await this.createSession(source);
   }
 
   async ensureCrepe(
@@ -594,6 +725,11 @@ export class BrowserOnnxRvcEngine {
   ): Promise<void> {
     if (this.crepeSession && typeof source === "string") return;
     ensureOrtEnv();
+    if (this.crepeSession) {
+      const prev = this.crepeSession;
+      this.crepeSession = null;
+      await prev.release().catch(() => {});
+    }
     const bytes = typeof source === "string" ? await fetchCachedModelBuffer(source, onProgress) : source;
     this.crepeSession = await this.createSession(bytes);
   }
@@ -612,10 +748,19 @@ export class BrowserOnnxRvcEngine {
       };
     }
     ensureOrtEnv();
+    // Release the previous voice session before allocating a new one so switching models never leaks WASM/GPU memory.
+    if (this.rvcSession) {
+      const prev = this.rvcSession;
+      this.rvcSession = null;
+      this.rvcKey = "";
+      await prev.release().catch(() => {});
+    }
     const bytes = source instanceof ArrayBuffer ? source : await fetchCachedModelBuffer(source, onProgress);
+    const protoMeta = extractProtoMetadataProps(bytes);
     const session = await this.createSession(bytes);
-    const meta = (session as unknown as { metadata?: { customMetadataMap?: Record<string, string> } }).metadata
+    const sessionMeta = (session as unknown as { metadata?: { customMetadataMap?: Record<string, string> } }).metadata
       ?.customMetadataMap;
+    const meta = { ...protoMeta, ...sessionMeta };
     const metaInputType = session.inputMetadata?.[0];
     const shapeLastDim =
       metaInputType?.isTensor && Array.isArray(metaInputType.shape)
@@ -625,7 +770,11 @@ export class BrowserOnnxRvcEngine {
       typeof shapeLastDim === "number" && (shapeLastDim === 256 || shapeLastDim === 768)
         ? shapeLastDim
         : extractMetadataNumber(meta, "embChannels", 768);
-    const sr = extractMetadataNumber(meta, "samplingRate", hintSampleRate);
+    const sr = extractMetadataNumber(
+      meta,
+      "samplingRate",
+      extractMetadataNumber(meta, "sr", extractMetadataNumber(meta, "sample_rate", hintSampleRate)),
+    );
     const isHalf = metaInputType?.isTensor ? metaInputType.type === "float16" : false;
 
     this.rvcSession = session;

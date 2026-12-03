@@ -2614,6 +2614,14 @@ a:focus-visible {
 .studio-signal-track { height: 3px; border-radius: 3px; overflow: hidden; background: var(--surface-2); margin-top: 7px; }
 .studio-signal-track > span { display: block; height: 100%; background: var(--accent); }
 .studio-signal-meters > div:first-child .studio-signal-track > span { background: var(--ok); }
+.studio-progress-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--accent-border); background: var(--surface); }
+.studio-progress-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--text); }
+.studio-progress-track { position: relative; height: 6px; border-radius: 999px; overflow: hidden; background: var(--surface-2); }
+.studio-progress-track > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.18s ease; }
+.studio-progress-track > span.indeterminate { width: 42%; animation: studio-indeterminate 1.2s ease-in-out infinite; }
+@keyframes studio-indeterminate { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+.studio-cancel-btn { align-self: flex-start; background: transparent; border: 1px solid var(--border-strong); color: var(--text-2); border-radius: 7px; padding: 6px 10px; font: inherit; font-size: 11px; cursor: pointer; }
+.studio-cancel-btn:hover { border-color: #df817f; color: #f0a4a4; }
 .studio-routing-guide { font-size: 11px; color: var(--text-2); }
 .studio-routing-guide summary { cursor: pointer; padding: 4px 0; }
 .studio-routing-guide p { margin-top: 10px; line-height: 1.7; }

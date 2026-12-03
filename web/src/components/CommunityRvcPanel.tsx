@@ -57,7 +57,12 @@ export function CommunityRvcPanel({ open = false }: { open?: boolean }) {
           [
             await fetchCachedModelBuffer(
               entry.modelUrls ?? entry.modelUrl,
-              undefined,
+              (loaded, total) => {
+                if (!mounted.current) return;
+                const mb = (loaded / (1024 * 1024)).toFixed(1);
+                const tot = total ? `${(total / (1024 * 1024)).toFixed(0)} MB` : "weights";
+                setStatus(`Downloading ${entry.name}: ${mb} / ${tot}…`);
+              },
               controller.signal,
             ),
           ],
@@ -138,7 +143,10 @@ export function CommunityRvcPanel({ open = false }: { open?: boolean }) {
             <div className="studio-model-note">
               <strong>{selectedVoice.name}</strong>
               <span>{selectedVoice.credit}</span>
-              <span>Preview model · conversion not yet verified</span>
+              <span>
+                RVC v2 ONNX · {Math.round(selectedVoice.sampleRate / 1000)} kHz ·
+                runs locally in browser
+              </span>
               <a
                 href={selectedVoice.modelUrl.split("/resolve/")[0]}
                 target="_blank"

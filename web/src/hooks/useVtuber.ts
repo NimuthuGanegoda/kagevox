@@ -265,6 +265,11 @@ export function useVtuber() {
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
   const poseLandmarkerRef = useRef<PoseLandmarker | null>(null);
   const handLandmarkerRef = useRef<HandLandmarker | null>(null);
+  const visionRef = useRef<Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null>(null);
+  const activeDelegateRef = useRef<InferenceDelegate>('GPU');
+  const consecutiveFaceErrorsRef = useRef(0);
+  const recoveringCpuRef = useRef(false);
+  const lastVideoPlayAttemptRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
@@ -373,6 +378,8 @@ export function useVtuber() {
     bodyTrackingRef.current = null;
     workerPoseRef.current = null;
     workerInFlightRef.current = false;
+    consecutiveFaceErrorsRef.current = 0;
+    recoveringCpuRef.current = false;
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -460,6 +467,10 @@ export function useVtuber() {
           faceLandmarker.close();
           return;
         }
+        visionRef.current = vision;
+        activeDelegateRef.current = activeDelegate;
+        consecutiveFaceErrorsRef.current = 0;
+        recoveringCpuRef.current = false;
         faceLandmarkerRef.current = faceLandmarker;
 
         updateState({ status: 'Opening Camera...', progress: 65 });
@@ -590,13 +601,81 @@ export function useVtuber() {
     [disposeSession, refreshCameras, updateState],
   );
 
+  /** Recover automatically from GPU/WebGL context loss (e.g. during video recording) without closing the webcam. */
+  const fallbackToCpuRuntime = useCallback(() => {
+    const vision = visionRef.current;
+    if (!vision || recoveringCpuRef.current || activeDelegateRef.current === 'CPU') return;
+    recoveringCpuRef.current = true;
+    const generation = generationRef.current;
+    updateState({ status: 'Recovering camera tracking (CPU)…', delegate: 'CPU' });
+    void (async () => {
+      try {
+        const cpuFace = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: 'CPU' },
+          outputFaceBlendshapes: true,
+          outputFacialTransformationMatrixes: true,
+          runningMode: 'VIDEO',
+          numFaces: 1,
+        });
+        if (generation !== generationRef.current) {
+          cpuFace.close();
+          return;
+        }
+        const prevFace = faceLandmarkerRef.current;
+        faceLandmarkerRef.current = cpuFace;
+        try {
+          prevFace?.close();
+        } catch {
+          // ignore
+        }
+        // Release GPU pose/hand landmarkers so CPU face tracking runs smoothly without stalling.
+        if (poseLandmarkerRef.current) {
+          try {
+            poseLandmarkerRef.current.close();
+          } catch {
+            // ignore
+          }
+          poseLandmarkerRef.current = null;
+        }
+        if (handLandmarkerRef.current) {
+          try {
+            handLandmarkerRef.current.close();
+          } catch {
+            // ignore
+          }
+          handLandmarkerRef.current = null;
+        }
+        activeDelegateRef.current = 'CPU';
+        consecutiveFaceErrorsRef.current = 0;
+        clearTrackingError();
+        updateState({
+          status: 'Tracking Live (CPU)',
+          delegate: 'CPU',
+          bodyTrackingReady: false,
+          trackingError: null,
+        });
+      } catch (err) {
+        reportTrackingError(err);
+      } finally {
+        recoveringCpuRef.current = false;
+      }
+    })();
+  }, [clearTrackingError, reportTrackingError, updateState]);
+
   /** One detection step. Stable across renders; reads everything from refs. */
   const runFrame = useCallback(() => {
     const video = videoRef.current;
     const faceLandmarker = faceLandmarkerRef.current;
+    if (!video || !faceLandmarker) {
+      return;
+    }
+    const now = performance.now();
+    if (video.paused && streamRef.current && now - lastVideoPlayAttemptRef.current > 1000) {
+      lastVideoPlayAttemptRef.current = now;
+      void video.play().catch(() => {});
+      return;
+    }
     if (
-      !video ||
-      !faceLandmarker ||
       video.paused ||
       video.videoWidth === 0 ||
       video.videoHeight === 0 ||
@@ -605,7 +684,6 @@ export function useVtuber() {
       return;
     }
 
-    const now = performance.now();
     const minInterval = maxFpsRef.current > 0 ? 1000 / maxFpsRef.current : 0;
     if (minInterval > 0 && now - lastDetectRef.current < minInterval) return;
     lastDetectRef.current = now;
@@ -619,12 +697,14 @@ export function useVtuber() {
       const timestampMs = Math.max(lastVideoTimestampRef.current + 1, Math.round(now));
       lastVideoTimestampRef.current = timestampMs;
       const faceResult = faceLandmarker.detectForVideo(video, timestampMs);
+      consecutiveFaceErrorsRef.current = 0;
 
-      // Run MediaPipe Pose + Hand tracking (adaptively throttled only on slow CPUs)
+      // Run MediaPipe Pose + Hand tracking (adaptively throttled under heavy GPU/recording load)
       const poseLandmarker = poseLandmarkerRef.current;
       const handLandmarker = handLandmarkerRef.current;
       if (bodyTrackingEnabledRef.current && (poseLandmarker || handLandmarker)) {
-        const shouldSkip = lastBodyDetectMsRef.current > 24 && bodyFrameSkipRef.current % 2 === 1;
+        const stride = lastBodyDetectMsRef.current > 36 ? 3 : lastBodyDetectMsRef.current > 20 ? 2 : 1;
+        const shouldSkip = stride > 1 && bodyFrameSkipRef.current % stride !== 0;
         bodyFrameSkipRef.current += 1;
         if (!shouldSkip) {
           const bodyStart = performance.now();
@@ -717,10 +797,15 @@ export function useVtuber() {
         }));
       }
     } catch (err) {
+      consecutiveFaceErrorsRef.current += 1;
+      if (activeDelegateRef.current === 'GPU' && consecutiveFaceErrorsRef.current >= 3) {
+        fallbackToCpuRuntime();
+        return;
+      }
       // Surface instead of silently freezing the avatar.
       reportTrackingError(err);
     }
-  }, [clearTrackingError, reportTrackingError]);
+  }, [clearTrackingError, fallbackToCpuRuntime, reportTrackingError]);
 
   // Drive the detection loop while a session is live. Split out from
   // loadModels so there is no effect/callback dependency cycle.
@@ -895,7 +980,7 @@ export function useVtuber() {
       // Don't hijack keystrokes meant for a focused form control (e.g. Space
       // toggling a checkbox, or typing into a text field).
       const target = e.target as HTMLElement | null;
-      if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+      if (target && /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(target.tagName)) return;
 
       const action = hotkeysRef.current.find((h) => {
         if (e.key !== h.key && e.key.toLowerCase() !== h.key.toLowerCase()) return false;

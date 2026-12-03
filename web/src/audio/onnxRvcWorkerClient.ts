@@ -5,37 +5,70 @@ type Progress = (loaded: number, total: number | null) => void;
 
 /** Keep model downloads, WASM fallback and inference off the UI/capture thread. */
 export class BrowserOnnxRvcWorkerClient {
-  private worker = new Worker(new URL("./onnxRvc.worker.ts", import.meta.url), {
-    type: "module",
-    name: "live-neural-voice",
-  });
-  private remote: Remote<BrowserOnnxRvcEngine> = wrap(this.worker);
+  private worker!: Worker;
+  private remote!: Remote<BrowserOnnxRvcEngine>;
   private contentVec = false;
   private crepe = false;
   private modelKey = "";
   private modelInfo = { sampleRate: 40000, embChannels: 768, isHalf: false };
+  private lowMemoryMode = false;
   private closed = false;
+  private disposed = false;
   private pending = new Set<(error: Error) => void>();
 
   constructor() {
-    this.worker.onerror = (event) =>
-      this.fail(new Error(event.message || "Neural voice worker failed."));
-    this.worker.onmessageerror = () =>
-      this.fail(new Error("Could not read neural voice worker output."));
+    this.spawnWorker();
   }
+
+  private spawnWorker(): void {
+    const worker = new Worker(new URL("./onnxRvc.worker.ts", import.meta.url), {
+      type: "module",
+      name: "live-neural-voice",
+    });
+    worker.onerror = (event) => {
+      if (worker !== this.worker) return;
+      this.fail(new Error(event.message || "Neural voice worker failed."));
+    };
+    worker.onmessageerror = () => {
+      if (worker !== this.worker) return;
+      this.fail(new Error("Could not read neural voice worker output."));
+    };
+    this.worker = worker;
+    this.remote = wrap(worker);
+    this.closed = false;
+    this.contentVec = false;
+    this.crepe = false;
+    this.modelKey = "";
+  }
+
   private fail(error: Error): void {
     this.closed = true;
+    this.contentVec = false;
+    this.crepe = false;
+    this.modelKey = "";
     this.worker.terminate();
     for (const reject of this.pending) reject(error);
     this.pending.clear();
   }
+
+  private ensureWorker(): void {
+    if (this.disposed) return;
+    if (!this.closed) return;
+    this.spawnWorker();
+    if (this.lowMemoryMode) {
+      void this.remote.setLowMemoryMode(true).catch(() => {});
+    }
+  }
+
   private call<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.closed)
+    if (this.disposed) {
       return Promise.reject(
         new Error(
-          "Neural voice worker is unavailable. Reload the studio to restart it.",
+          "Neural voice worker has been stopped.",
         ),
       );
+    }
+    this.ensureWorker();
     return new Promise((resolve, reject) => {
       const failed = (error: Error) => {
         this.pending.delete(failed);
@@ -49,6 +82,8 @@ export class BrowserOnnxRvcWorkerClient {
     });
   }
   setLowMemoryMode(enabled: boolean): void {
+    this.lowMemoryMode = enabled;
+    if (this.disposed || this.closed) return;
     // Configuration messages precede load/run messages on this worker's channel.
     void this.call(() => this.remote.setLowMemoryMode(enabled)).catch((error) =>
       this.fail(error),
@@ -58,7 +93,7 @@ export class BrowserOnnxRvcWorkerClient {
     source: string | ArrayBuffer,
     onProgress?: Progress,
   ): Promise<void> {
-    if (this.contentVec && typeof source === "string") return;
+    if (!this.closed && this.contentVec && typeof source === "string") return;
     await this.call(() =>
       this.remote.ensureContentVec(
         source,
@@ -71,7 +106,7 @@ export class BrowserOnnxRvcWorkerClient {
     source: string | ArrayBuffer,
     onProgress?: Progress,
   ): Promise<void> {
-    if (this.crepe && typeof source === "string") return;
+    if (!this.closed && this.crepe && typeof source === "string") return;
     await this.call(() =>
       this.remote.ensureCrepe(
         source,
@@ -86,7 +121,7 @@ export class BrowserOnnxRvcWorkerClient {
     sampleRate = 40000,
     onProgress?: Progress,
   ) {
-    if (this.modelKey === modelKey && !(source instanceof ArrayBuffer))
+    if (!this.closed && this.modelKey === modelKey && !(source instanceof ArrayBuffer))
       return this.modelInfo;
     const info = await this.call(() =>
       this.remote.ensureRvcModel(
@@ -101,16 +136,16 @@ export class BrowserOnnxRvcWorkerClient {
     return info;
   }
   hasContentVec(): boolean {
-    return this.contentVec;
+    return !this.closed && this.contentVec;
   }
   hasRvcModel(): boolean {
-    return this.modelKey !== "";
+    return !this.closed && this.modelKey !== "";
   }
   getLoadedRvcKey(): string {
-    return this.modelKey;
+    return this.closed ? "" : this.modelKey;
   }
   isRvcModelLoaded(key: string): boolean {
-    return this.modelKey === key;
+    return !this.closed && this.modelKey === key;
   }
   convertMonoAudio(
     samples: Float32Array,
@@ -126,9 +161,7 @@ export class BrowserOnnxRvcWorkerClient {
     );
   }
   async dispose(): Promise<void> {
-    this.contentVec = false;
-    this.crepe = false;
-    this.modelKey = "";
+    this.disposed = true;
     this.fail(new Error("Neural voice worker stopped."));
   }
 }

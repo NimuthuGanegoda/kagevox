@@ -568,9 +568,23 @@ function App() {
     live2dRendererRef.current?.setCameraConfig(cameraConfig);
   }, [cameraConfig]);
 
+  const lightingConfigRef = useRef(lightingConfig);
   useEffect(() => {
+    lightingConfigRef.current = lightingConfig;
     vrmRendererRef.current?.setLighting(lightingConfig);
   }, [lightingConfig]);
+
+  const ensureVrmRenderer = useCallback((): VRMCharacterRenderer => {
+    if (!vrmRendererRef.current) {
+      const budget = perfBudgetRef.current;
+      const renderer = new VRMCharacterRenderer(undefined, budget.stageSizePx);
+      renderer.setRenderBudget(budget.stageSizePx, budget.springBoneStride);
+      renderer.setLighting(lightingConfigRef.current);
+      renderer.setCameraConfig(cameraConfigRef.current);
+      vrmRendererRef.current = renderer;
+    }
+    return vrmRendererRef.current;
+  }, []);
 
   const trackingTuningRef = useRef(trackingTuning);
   useEffect(() => {
@@ -728,9 +742,9 @@ function App() {
       style: VrmCharacterStyle | null,
       displayName: string,
     ): Promise<'loaded' | 'aborted' | 'failed'> => {
-      const renderer = vrmRendererRef.current;
+      const renderer = ensureVrmRenderer();
       const entry = getBuiltInVrmById(vrmModelId);
-      if (!renderer || !entry) return 'failed';
+      if (!entry) return 'failed';
       if (!renderer.hasWebGL()) {
         setVrmError('WebGL 3D context is unavailable in this browser — using 2.5D mode.');
         setVrmLoadingLabel(null);
@@ -812,7 +826,7 @@ function App() {
         return 'failed';
       }
     },
-    [],
+    [ensureVrmRenderer],
   );
 
   // Load any verified built-in Live2D Cubism (VTube Studio) model with Cache API persistence
@@ -1094,18 +1108,13 @@ function App() {
     [linkAvatarAndVoice, voice],
   );
 
-  // Initialize VRM 3D renderer + auto-load real 3D VRM VTuber (or user's saved custom VRM) on mount
+  // Initialize Live2D renderer on mount; VRM WebGL2 context is created lazily on demand
+  // so idle WebGL contexts never compete with MediaPipe camera tracking or stage recording.
   useEffect(() => {
     const pngUrlBucket = pngUrlsRef.current;
     let cancelled = false;
 
-    // Dedicated offscreen WebGL canvas per renderer instance so React StrictMode
-    // mount/cleanup/remount never shares or invalidates a live WebGL2 context.
-    const renderer = new VRMCharacterRenderer(undefined, STAGE_RENDER_SIZE);
-    vrmRendererRef.current = renderer;
-    renderer.setLighting(LIGHTING_PRESETS.studio);
-
-    const l2dRenderer = new Live2DCubismRenderer(STAGE_RENDER_SIZE);
+    const l2dRenderer = new Live2DCubismRenderer(perfBudgetRef.current.stageSizePx);
     live2dRendererRef.current = l2dRenderer;
 
     void (async () => {
@@ -1136,6 +1145,7 @@ function App() {
 
         const savedVrm = await loadVrmAsset();
         if (!cancelled && savedVrm) {
+          const renderer = ensureVrmRenderer();
           const blobUrl = URL.createObjectURL(savedVrm.blob);
           const ok = await renderer.loadModel(blobUrl, `custom:${savedVrm.name}`);
           if (cancelled) {
@@ -1208,16 +1218,16 @@ function App() {
       if (pngUrlBucket.idle) URL.revokeObjectURL(pngUrlBucket.idle);
       if (pngUrlBucket.talking) URL.revokeObjectURL(pngUrlBucket.talking);
       if (pngUrlBucket.blinking) URL.revokeObjectURL(pngUrlBucket.blinking);
-      if (vrmRendererRef.current === renderer) {
+      if (vrmRendererRef.current) {
+        vrmRendererRef.current.destroy();
         vrmRendererRef.current = null;
       }
       if (live2dRendererRef.current === l2dRenderer) {
         live2dRendererRef.current = null;
       }
-      renderer.destroy();
       l2dRenderer.destroy();
     };
-  }, [activateBuiltInLive2d, activateBuiltInVrm, activatePersonaPortrait, initialPersona, loadPngSpriteBlob, urlConfig.avatarPreset]);
+  }, [activateBuiltInLive2d, activateBuiltInVrm, activatePersonaPortrait, ensureVrmRenderer, initialPersona, loadPngSpriteBlob, urlConfig.avatarPreset]);
 
   const loadCustomLive2dZipBytes = useCallback(
     async (zipBytes: Uint8Array, sourceName: string): Promise<boolean> => {
@@ -1379,11 +1389,11 @@ function App() {
       setVrmError('VRM file exceeds 150 MB browser storage limit.');
       return;
     }
-    const renderer = vrmRendererRef.current;
-    if (!renderer) {
-      setVrmError('VRM WebGL 3D renderer is unavailable in this browser.');
-      return;
-    }
+      const renderer = ensureVrmRenderer();
+      if (!renderer.hasWebGL()) {
+        setVrmError('VRM WebGL 3D renderer is unavailable in this browser.');
+        return;
+      }
     setVrmError(null);
     const nextUrl = URL.createObjectURL(file);
     const ok = await renderer.loadModel(nextUrl, `custom:${file.name}`);
@@ -1402,7 +1412,7 @@ function App() {
       const detail = renderer.getLastError();
       setVrmError(`Could not load "${file.name}"${detail ? `: ${detail}` : '.'}`);
     }
-  }, []);
+  }, [ensureVrmRenderer]);
 
   const handleVrmReset = useCallback(() => {
     if (vrmObjectUrlRef.current) {
@@ -1512,32 +1522,38 @@ function App() {
     setHasCalibration(false);
   }, []);
 
-  const renderCompositeFrame = useCallback((): HTMLCanvasElement | null => {
+  const renderCompositeFrame = useCallback((preferredSize?: number): HTMLCanvasElement | null => {
     const stage = overlayCanvasRef.current;
     if (!stage) return null;
+    const desiredSize = preferredSize ?? (popoutOpenRef.current ? STAGE_RENDER_SIZE : perfBudgetRef.current.stageSizePx);
     let comp = compositeCanvasRef.current;
     if (!comp) {
       comp = document.createElement('canvas');
-      comp.width = STAGE_RENDER_SIZE;
-      comp.height = STAGE_RENDER_SIZE;
+      comp.width = desiredSize;
+      comp.height = desiredSize;
       compositeCanvasRef.current = comp;
+    } else if (!recordingRef.current && (comp.width !== desiredSize || comp.height !== desiredSize)) {
+      comp.width = desiredSize;
+      comp.height = desiredSize;
     }
     const ctx = comp.getContext('2d');
     if (!ctx) return null;
+    const w = comp.width;
+    const h = comp.height;
     drawStageBackdrop(
       ctx,
-      STAGE_RENDER_SIZE,
-      STAGE_RENDER_SIZE,
+      w,
+      h,
       backgroundRef.current,
       backgroundValueRef.current,
       bgImageElRef.current,
     );
-    ctx.drawImage(stage, 0, 0, STAGE_RENDER_SIZE, STAGE_RENDER_SIZE);
+    ctx.drawImage(stage, 0, 0, w, h);
     return comp;
   }, []);
 
   const handleSnapshot = useCallback(() => {
-    const comp = renderCompositeFrame();
+    const comp = renderCompositeFrame(STAGE_RENDER_SIZE);
     if (!comp) return;
     const link = document.createElement('a');
     link.download = `kagevox-${Date.now()}.png`;
@@ -1552,9 +1568,46 @@ function App() {
       stageRecorder.stopRecording();
       return;
     }
-    const comp = renderCompositeFrame();
-    stageRecorder.startRecording(comp, audioLipSync.recordingStreamRef.current);
-  }, [stageRecorder, renderCompositeFrame, audioLipSync.recordingStreamRef]);
+    void (async () => {
+      const recordSize = perfBudgetRef.current.stageSizePx;
+      const comp = renderCompositeFrame(recordSize);
+      if (!comp) return;
+
+      const hasLiveAudio = (stream: MediaStream | null | undefined): stream is MediaStream =>
+        Boolean(stream && stream.getAudioTracks().some((t) => t.readyState === 'live'));
+
+      let audioStream: MediaStream | null = null;
+      let ownsAudioStream = false;
+
+      if (hasLiveAudio(audioLipSync.recordingStreamRef.current)) {
+        audioStream = audioLipSync.recordingStreamRef.current;
+      } else if (hasLiveAudio(voice.outputStream)) {
+        audioStream = voice.outputStream;
+      } else if (navigator.mediaDevices?.getUserMedia) {
+        try {
+          const audioConstraints: MediaTrackConstraints = {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: false,
+            ...(voice.selectedMicId ? { deviceId: { exact: voice.selectedMicId } } : {}),
+          };
+          audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: false,
+          });
+          ownsAudioStream = true;
+        } catch {
+          // Microphone denied or unavailable — fall back cleanly to video-only recording
+          audioStream = null;
+        }
+      }
+
+      stageRecorder.startRecording(comp, audioStream, {
+        fps: Math.min(30, perfBudgetRef.current.stageMaxFps),
+        ownsAudioStream,
+      });
+    })();
+  }, [stageRecorder, renderCompositeFrame, audioLipSync.recordingStreamRef, voice.outputStream, voice.selectedMicId]);
 
   const toggleFullscreen = useCallback(() => {
     const el = stageContainerRef.current;
@@ -1593,7 +1646,7 @@ function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (rebindingAction || guideOpen) return;
       const target = e.target as HTMLElement | null;
-      if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+      if (target && /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(target.tagName)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'c') {
@@ -1800,8 +1853,7 @@ function App() {
       }
       lastPacedFrameMs = nowMs;
 
-      const targetSize =
-        recordingRef.current || popoutOpenRef.current ? STAGE_RENDER_SIZE : budget.stageSizePx;
+      const targetSize = popoutOpenRef.current ? STAGE_RENDER_SIZE : budget.stageSizePx;
       if (canvas.width !== targetSize || canvas.height !== targetSize) {
         canvas.width = targetSize;
         canvas.height = targetSize;
@@ -2278,10 +2330,15 @@ function App() {
                 type="button"
                 className="kv-rec-badge"
                 onClick={stageRecorder.stopRecording}
-                title="Stop recording and save WebM"
+                title={
+                  stageRecorder.hasAudio
+                    ? 'Stop recording and save WebM (video + audio)'
+                    : 'Stop recording and save WebM (video only — microphone unavailable)'
+                }
               >
                 <span className="kv-rec-dot" />
                 <span className="mono">{formatDuration(stageRecorder.durationSec)}</span>
+                <span>{stageRecorder.hasAudio ? 'Audio' : 'Muted'}</span>
               </button>
             )}
           </div>
@@ -3422,10 +3479,10 @@ function App() {
       </div>
       {!cleanMode && (
         <footer className="studio-session-bar" aria-label="Session status">
-          <span><span className={`session-dot ${voice.telemetry.running ? 'live' : ''}`} />
-            {voice.telemetry.running ? 'Voice live' : 'Microphone off'}</span>
-          <span>{voice.telemetry.running ? voice.telemetry.engineKind : 'Engine idle'}</span>
-          <span>{voice.telemetry.running ? `${(voice.telemetry.sampleRate / 1000).toFixed(1)} kHz · ~${voice.telemetry.latencyMs} ms estimated` : 'Start your microphone to check latency'}</span>
+          <span><span className={`session-dot ${voice.telemetry.running || voice.onnxLiveStreaming ? 'live' : ''}`} />
+            {voice.telemetry.running || voice.onnxLiveStreaming ? 'Voice live' : 'Microphone off'}</span>
+          <span>{voice.onnxLiveStreaming ? 'Neural ONNX (phrase mode)' : voice.telemetry.running ? voice.telemetry.engineKind : 'Engine idle'}</span>
+          <span>{voice.onnxLiveStreaming ? 'Speak a phrase & pause to hear conversion' : voice.telemetry.running ? `${(voice.telemetry.sampleRate / 1000).toFixed(1)} kHz · ~${voice.telemetry.latencyMs} ms estimated` : 'Start your microphone to check latency'}</span>
           <span className="session-camera">{vtuber.isLoaded && vtuber.isTracking ? `Camera tracking · ${vtuber.fps} FPS` : vtuber.isLoaded ? 'Camera paused' : 'Camera off'}</span>
         </footer>
       )}

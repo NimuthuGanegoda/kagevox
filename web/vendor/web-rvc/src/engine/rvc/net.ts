@@ -116,24 +116,36 @@ export async function createTemplateNet(
   };
 }
 
-// ---- F4: external ONNX (RVC WebUI or Applio export) ----
+// ---- F4: external ONNX (RVC WebUI, Applio, or VCClient export) ----
 
-export type OnnxSchema = 'webui' | 'applio';
+export type OnnxSchema = 'webui' | 'applio' | 'vcclient';
 
 export function describeOnnx(o: OnnxInfo): { schema: OnnxSchema; f0: boolean; version: 'v1' | 'v2'; sr?: 32000 | 40000 | 48000 } {
   const names = new Set(o.inputs.map((x) => x.name));
   const phone = o.inputs.find((x) => x.name === 'phone');
-  if (!phone || !names.has('phone_lengths')) throw new AppError('ONNX_UNRECOGNIZED', 'ONNX has no phone/phone_lengths inputs');
-  const schema: OnnxSchema | undefined = names.has('ds') && names.has('rnd') ? 'webui' : names.has('sid') && names.has('rate') ? 'applio' : undefined;
-  if (!schema) throw new AppError('ONNX_UNRECOGNIZED', 'unknown RVC ONNX input schema', [...names].join(','));
-  const f0 = schema === 'webui' ? names.has('pitch') && names.has('pitchf') : names.has('pitch') && names.has('nsff0');
-  // QA B12: some WebUI exports fix the time axis; they used to fail at run time with an ORT-internal number
-  if (typeof phone.dims[1] === 'number') throw new AppError('ONNX_UNRECOGNIZED', 'fixed-length ONNX export (phone time axis is not dynamic)', `phone ${JSON.stringify(phone.dims)}`);
-  const c = phone.dims[2];
+  const feats = o.inputs.find((x) => x.name === 'feats');
+  let schema: OnnxSchema | undefined;
+  let featInput = phone;
+  if (feats && names.has('p_len') && names.has('sid')) {
+    schema = 'vcclient';
+    featInput = feats;
+  } else if (phone && names.has('phone_lengths')) {
+    schema = names.has('ds') && names.has('rnd') ? 'webui' : names.has('sid') && names.has('rate') ? 'applio' : undefined;
+  } else {
+    throw new AppError('ONNX_UNRECOGNIZED', 'ONNX has no phone/phone_lengths or feats/p_len inputs');
+  }
+  if (!schema || !featInput) throw new AppError('ONNX_UNRECOGNIZED', 'unknown RVC ONNX input schema', [...names].join(','));
+  const f0 = schema === 'applio' ? names.has('pitch') && names.has('nsff0') : names.has('pitch') && names.has('pitchf');
+  // QA B12: some exports fix the time axis; they used to fail at run time with an ORT-internal number
+  if (typeof featInput.dims[1] === 'number') throw new AppError('ONNX_UNRECOGNIZED', 'fixed-length ONNX export (time axis is not dynamic)', `${featInput.name} ${JSON.stringify(featInput.dims)}`);
+  const c = featInput.dims[2];
   let info: Record<string, unknown> = {};
-  try { info = JSON.parse(o.metadata.model_info ?? '{}'); } catch { /* no metadata */ }
-  const version = c === 256 ? 'v1' : c === 768 ? 'v2' : info.version === 'v1' ? 'v1' : 'v2';
-  const sr = Number(info.sr ?? info.sample_rate);
+  for (const key of ['model_info', 'metadata'] as const) {
+    if (!o.metadata[key]) continue;
+    try { info = { ...info, ...(JSON.parse(o.metadata[key]) as Record<string, unknown>) }; } catch { /* ignore malformed metadata */ }
+  }
+  const version = c === 256 ? 'v1' : c === 768 ? 'v2' : (info.embChannels === 256 || info.version === 'v1' || info.version === '1') ? 'v1' : 'v2';
+  const sr = Number(info.sr ?? info.sample_rate ?? info.samplingRate);
   return { schema, f0, version, sr: [32000, 40000, 48000].includes(sr) ? (sr as 32000 | 40000 | 48000) : undefined };
 }
 
@@ -175,28 +187,53 @@ export async function createOnnxNet(info: RvcModelInfo, model: Uint8Array, onnx:
       const rnd = d.schema === 'webui' ? rng.gaussian(192 * T) : undefined;
       return runPieces(T, info.sr / 100, used === 'webgpu' ? WEBGPU_MAX_FRAMES : Infinity, async (s, e) => {
         const n = e - s;
-        const feeds: Record<string, ort.Tensor> = {
-          phone: fl('phone', i.phone.slice(s * C, e * C), [1, n, C]),
-          phone_lengths: new ort.Tensor('int64', BigInt64Array.of(BigInt(n)), [1]),
-        };
         const sid = new ort.Tensor('int64', BigInt64Array.of(BigInt(i.sid)), [1]);
         const pitch = () => new ort.Tensor('int64', i.pitch!.slice(s, e), [1, n]);
-        if (d.schema === 'webui') {
-          feeds.ds = sid;
-          feeds.rnd = fl('rnd', cols(rnd!, 192, T, s, e), [1, 192, n]);
+        const feeds: Record<string, ort.Tensor> = {};
+        if (d.schema === 'vcclient') {
+          feeds.feats = fl('feats', i.phone.slice(s * C, e * C), [1, n, C]);
+          feeds.p_len = new ort.Tensor('int64', BigInt64Array.of(BigInt(n)), [1]);
+          feeds.sid = sid;
           if (d.f0) { feeds.pitch = pitch(); feeds.pitchf = fl('pitchf', i.pitchf!.slice(s, e), [1, n]); }
         } else {
-          feeds.sid = sid;
-          feeds.rate = fl('rate', Float32Array.of(1), [1]);
-          if (d.f0) { feeds.pitch = pitch(); feeds.nsff0 = fl('nsff0', i.pitchf!.slice(s, e), [1, n]); }
+          feeds.phone = fl('phone', i.phone.slice(s * C, e * C), [1, n, C]);
+          feeds.phone_lengths = new ort.Tensor('int64', BigInt64Array.of(BigInt(n)), [1]);
+          if (d.schema === 'webui') {
+            feeds.ds = sid;
+            feeds.rnd = fl('rnd', cols(rnd!, 192, T, s, e), [1, 192, n]);
+            if (d.f0) { feeds.pitch = pitch(); feeds.pitchf = fl('pitchf', i.pitchf!.slice(s, e), [1, n]); }
+          } else {
+            feeds.sid = sid;
+            feeds.rate = fl('rate', Float32Array.of(1), [1]);
+            if (d.f0) { feeds.pitch = pitch(); feeds.nsff0 = fl('nsff0', i.pitchf!.slice(s, e), [1, n]); }
+          }
         }
         const t = (await runSession(session, feeds))[out];
+        let res: Float32Array;
         if (t.type === 'float16') {
-          const src = t.data as Uint16Array, res = new Float32Array(src.length);
+          const src = t.data as Uint16Array;
+          res = new Float32Array(src.length);
           toFloat32('float16', new Uint8Array(src.buffer, src.byteOffset, src.byteLength), res);
+        } else if (t.type === 'int16') {
+          const src = t.data as Int16Array;
+          res = new Float32Array(src.length);
+          for (let k = 0; k < src.length; k++) res[k] = src[k] / 32768;
           return res;
+        } else {
+          res = t.data as Float32Array;
         }
-        return t.data as Float32Array;
+        let peak = 0;
+        for (let k = 0; k < res.length; k++) {
+          const v = res[k];
+          if (!Number.isFinite(v)) res[k] = 0;
+          else if (Math.abs(v) > peak) peak = Math.abs(v);
+        }
+        if (peak > 2.5) {
+          const scaled = new Float32Array(res.length);
+          for (let k = 0; k < res.length; k++) scaled[k] = Math.max(-1, Math.min(1, res[k] / 32768));
+          return scaled;
+        }
+        return res;
       });
     },
     release: () => releaseSession(session),

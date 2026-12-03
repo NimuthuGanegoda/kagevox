@@ -11,9 +11,14 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to build and attach Windows downloads to
+        required: false
+        type: string
 
 concurrency:
-  group: build-exe-${{ github.ref }}
+  group: build-exe-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +28,8 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -126,8 +133,11 @@ jobs:
 
       - name: Resolve installer version
         id: version
+        env:
+          RELEASE_REF: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          $tag = $env:RELEASE_REF -replace '^v', ''
+          $tag = ($tag -split '[-+]')[0]
           $parts = ($tag -split '\.') + @('0', '0', '0', '0')
           $version = ($parts[0..3] -join '.')
           if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { $version = "0.0.0.0" }
@@ -158,8 +168,9 @@ jobs:
 
       - name: Release KageVox Assets (tagged version)
         uses: softprops/action-gh-release@v2
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             dist/KageVoxSetup.exe
             dist/KageVox.exe
@@ -187,6 +198,8 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -264,8 +277,9 @@ jobs:
 
       - name: Release VTuber Assets (tagged version)
         uses: softprops/action-gh-release@v2
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             desktop/dist/KageVoxVtuberClient.exe
             desktop/dist/KageVox-WebStudio.zip

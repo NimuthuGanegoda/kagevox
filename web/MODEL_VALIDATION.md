@@ -7,10 +7,36 @@ default. No browser voice is described as an exact anime-character checkpoint.
 
 The nine existing upstream ONNX candidates retain their stable IDs and source
 URLs. Their names, source links and terms are available from the voice panel.
-They are marked as previews, not working/verified models. No replacement model
-weights have been bundled or downloaded successfully in this environment.
+Neural weights are not bundled in this repository. Two upstream voice candidates
+(`tokina_shigure.onnx` and `jvnv_f1.onnx`) plus the FP16 `contentvec-h.onnx`
+encoder passed real HuggingFace download and `onnxruntime-web` execution checks
+on 2026-12-03; the remaining seven candidates and perceptual quality remain in
+preview status until full live hardware QA is completed.
 
-## Actual validation on 2026-12-01
+## Real HuggingFace ONNX validation on 2026-12-03
+
+In commit `533426bb`, the live neural voice pipeline switched its default
+ContentVec encoder from FP32 `contentvec-f.onnx` (361 MB) to FP16
+`contentvec-h.onnx` (181 MB / `189,425,012` bytes, opset 16, retaining
+`contentvec-f.onnx` as fallback), eliminated the peak download RAM spike, and
+added VCClient ONNX input schema support (`feats`/`p_len`/`sid`) to the
+`web-rvc` clip engine.
+
+The real upstream HuggingFace weights were downloaded and executed end-to-end
+against `onnxruntime-web`:
+
+- `contentvec-h.onnx` + `tokina_shigure.onnx`: finite, non-silent output
+  (`len=20000`, `bad=0`, `rms=0.1432`).
+- `contentvec-h.onnx` + `jvnv_f1.onnx`: finite, non-silent output
+  (`len=20000`, `bad=0`, `rms=0.0356`).
+
+On single-threaded CPU WASM (such as GitHub Pages without
+`crossOriginIsolated`), live Neural ONNX automatically falls back to VAD
+phrase-mode conversion after warmup benchmarking instead of stalling continuous
+hops. Full 9/9 catalog verification, perceptual timbre listening checks, and
+sustained real-hardware WebGPU latency benchmarks remain open.
+
+## Earlier audit baseline on 2026-12-01
 
 The browser smoke test attempted all nine candidates. Every attempt failed while
 fetching weights, before inference. A direct request to huggingface.co was denied

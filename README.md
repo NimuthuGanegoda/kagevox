@@ -11,13 +11,18 @@ server for live DSP effects or browser model inference.
 
 ## Web workflows
 
-- **Live voice** offers continuous microphone effects or experimental neural ONNX
-  inference on the visitor's GPU through WebGPU, with CPU fallback. Neural models
-  run in a dedicated worker; the UI shows processing time and overload. Actual
-  model quality and end-to-end latency are not yet certified.
-- **Recording tools** uses Web RVC (automatic WebGPU/CPU) or RVC Web Runtime
-  (published CPU engine) to convert a recording. First-use model downloads are
-  large; these clip tools are distinct from the live microphone path.
+- **Live voice** starts on instant zero-download AudioWorklet microphone effects
+  by default, with an opt-in experimental **Neural ONNX** mode on the visitor's
+  GPU through WebGPU (with automatic CPU WASM phrase-mode fallback). Neural
+  models run in a dedicated worker with a live download/warmup progress bar,
+  half-size FP16 `contentvec-h.onnx` (181 MB) default, processing time, and
+  overload reporting. Actual model quality and end-to-end latency are not yet
+  certified.
+- **Recording tools** uses Web RVC (automatic WebGPU/CPU, including VCClient
+  `feats`/`p_len`/`sid` ONNX schema support across catalog voices) or RVC Web
+  Runtime (published CPU engine) to convert a recording. First-use model
+  downloads are large; these clip tools are distinct from the live microphone
+  path.
 - **Avatar stage** starts with a real bundled Live2D Cubism rig and expressions.
   Imported Live2D/VRM models and illustration previews are also available.
 - **Advanced voice tools** contains native server integration and detailed tuning.
@@ -27,11 +32,14 @@ Voice models and avatars are independent by default. Tokina Shigure,
 Tsukuyomi-chan, Kikoto, Amitaro, and JVNV are source voice identities; they are
 not checkpoints trained on Yae Miko, Hinata, Makima, or the other avatar artwork.
 
-**Model status:** the nine upstream ONNX candidates are previews. Actual model
-verification is currently blocked by weight-download access in the audit
-machine. None is certified as working by a successful HTTP link or mocked test.
-See [model validation](web/MODEL_VALIDATION.md) for the real-browser check and
-remaining limitations. Individual model and character terms still apply.
+**Model status:** two of the nine upstream ONNX candidates
+(`tokina_shigure.onnx` and `jvnv_f1.onnx`) plus FP16 `contentvec-h.onnx` passed
+real HuggingFace download and `onnxruntime-web` inference verification on
+2026-12-03 (`533426bb`), producing finite non-silent output. The remaining seven
+candidates, perceptual timbre quality, and sustained WebGPU latency are still
+unverified preview status. See [model validation](web/MODEL_VALIDATION.md) for
+the validation record, real-browser reproduction command, and remaining
+limitations. Individual model and character terms still apply.
 
 ## Models and dependencies
 
@@ -95,7 +103,7 @@ Launcher modes:
 
 #### Windows
 - **Zero-Python Install:** Run `install_windows.bat` (auto-installs Python 3.10 + `venv`), optionally run `desktop\install_reqs.bat`, then run **`start_kagevox.bat`**.
-- **Prebuilt Releases (Nullsoft NSIS):** Download `KageVoxSetup.exe` / `KageVox.exe` (bundles Python + PyTorch/DirectML/CUDA RVC v2 + `/studio/` UI + `LICENSE-NULLSOFT`) and `KageVoxVtuberClient.exe` from [GitHub Releases](https://github.com/NimuthuGanegoda/kagevox/releases).
+- **Prebuilt Releases (Nullsoft NSIS):** Download `KageVoxSetup.exe` / `KageVox.exe` (bundles Python + PyTorch/DirectML/CUDA RVC v2 + `/studio/` UI + `LICENSE-NULLSOFT.txt`) from [GitHub Releases](https://github.com/NimuthuGanegoda/kagevox/releases) (`v2.3.0-beta.2` includes the Windows x64 installer and standalone EXE with SHA-256 checksums; the optional `KageVoxVtuberClient.exe` desktop companion is not yet bundled in `v2.3.0-beta.2`).
 
 ### Option 3 — Developing the Unified Web Studio
 ```bash
@@ -104,7 +112,7 @@ npm install
 npm run dev          # Hot-reload dev server
 npm run typecheck    # Strict TypeScript checks
 npm run lint         # ESLint
-npm test             # Vitest (70+ unit tests across VTuber + Voice + Personas)
+npm test             # Vitest (188 unit tests across VTuber + Voice + Personas + QA regressions)
 npm run build        # Rebuilds production bundle into ../docs/
 ```
 

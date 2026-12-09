@@ -798,6 +798,35 @@ export const resampleFloat32 = (input: Float32Array, fromRate: number, toRate: n
     return out;
   }
   const ratio = fromRate / toRate;
+  if (ratio > 1) {
+    const cutoff = 0.47 / ratio;
+    const radius = Math.ceil(16 * ratio);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const center = Math.floor(pos);
+      let sum = 0;
+      let weightSum = 0;
+      for (let sample = center - radius; sample <= center + radius; sample++) {
+        const distance = sample - pos;
+        const normalizedDistance = distance / radius;
+        const window =
+          0.42 +
+          0.5 * Math.cos(Math.PI * normalizedDistance) +
+          0.08 * Math.cos(2 * Math.PI * normalizedDistance);
+        const weight =
+          (distance === 0
+            ? 2 * cutoff
+            : Math.sin(2 * Math.PI * cutoff * distance) / (Math.PI * distance)) *
+          window;
+        const source = Math.max(0, Math.min(input.length - 1, sample));
+        sum += (input[source] ?? 0) * weight;
+        weightSum += weight;
+      }
+      out[i] = weightSum === 0 ? 0 : sum / weightSum;
+    }
+    return out;
+  }
+
   for (let i = 0; i < outLen; i++) {
     const pos = i * ratio;
     const i0 = Math.floor(pos);

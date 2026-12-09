@@ -470,6 +470,11 @@ export function ModelHubPanel({
                           {job.target === 'server' ? 'RVC · server' : job.id.startsWith('piper-') ? 'TTS' : 'RVC · browser'}
                         </span>
                       )}
+                      {onnxEntry && (
+                        <span className={`kv-tag ${onnxEntry.inferenceStatus === 'smoke-tested' ? 'ok' : 'warn'}`}>
+                          {onnxEntry.inferenceStatus === 'smoke-tested' ? 'Inference tested' : 'Preview'}
+                        </span>
+                      )}
                       {job.kind === 'support' && <span className="kv-tag mono">helper</span>}
                       {job.hololiveClass && <span className="kv-tag accent">Hololive-class</span>}
                     </div>

@@ -13,9 +13,9 @@ export interface BuiltInVrmModel {
   vrmVersion: '0.x' | '1.0';
   gender: 'feminine' | 'masculine';
   hairSilhouette: string;
-  /** Matched Browser ONNX RVC v2 voice model ID when wearing this VRM directly. */
+  /** Suggested browser ONNX source voice model ID when this avatar is selected with voice suggestions enabled. */
   defaultOnnxModelId: string;
-  /** Matched Live DSP preset ID when wearing this VRM directly. */
+  /** Suggested Live DSP preset ID when this avatar is selected with voice suggestions enabled. */
   defaultDspPresetId: string;
   /** Recommended pitch transposition in semitones for Neural ONNX. */
   defaultPitch: number;

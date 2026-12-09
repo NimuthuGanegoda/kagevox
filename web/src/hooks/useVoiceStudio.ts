@@ -49,7 +49,7 @@ export const meterPercent = (peak: number): number => {
 };
 
 export interface UseVoiceStudioOptions {
-  /** Initial paired ONNX model ID (e.g. from URL ?avatar=gojo). */
+  /** Initial ONNX source voice model ID. */
   initialOnnxModelId?: string;
   initialOnnxTune?: number;
   initialDspPresetId?: string;
@@ -60,10 +60,6 @@ export interface UseVoiceStudioOptions {
   onnxLiveHop16k?: number;
   /** Called right before KageVox opens the microphone so standalone mic lip-sync can yield cleanly. */
   onBeforeMicStart?: () => void;
-  /** Called when the user explicitly chooses an ONNX voice model (so linked Avatar can follow). */
-  onOnnxModelSelected?: (modelId: string) => void;
-  /** Called when the user explicitly clicks a Live DSP preset (so linked Avatar & ONNX voice can follow). */
-  onDspPresetSelected?: (presetId: string) => void;
 }
 
 export interface ModelVoiceBinding {
@@ -88,18 +84,15 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
   const onnxLiveHop16k = neuralBufferOverride ?? options?.onnxLiveHop16k ?? (lowSpecMode ? 5120 : 2560);
 
   const onBeforeMicStartRef = useRef(options?.onBeforeMicStart);
-  const onOnnxModelSelectedRef = useRef(options?.onOnnxModelSelected);
-  const onDspPresetSelectedRef = useRef(options?.onDspPresetSelected);
   useEffect(() => {
     onBeforeMicStartRef.current = options?.onBeforeMicStart;
-    onOnnxModelSelectedRef.current = options?.onOnnxModelSelected;
-    onDspPresetSelectedRef.current = options?.onDspPresetSelected;
-  }, [options?.onBeforeMicStart, options?.onOnnxModelSelected, options?.onDspPresetSelected]);
+  }, [options?.onBeforeMicStart]);
 
   const initialPreset =
     VOICE_PRESETS.find((p) => p.id === options?.initialDspPresetId) ??
     VOICE_PRESETS.find((p) => p.id === 'yae-miko-dsp') ??
     VOICE_PRESETS[0];
+  const initialOnnxModelId = options?.initialOnnxModelId ?? 'TokinaShigure_o';
 
   const [mode, setModeState] = useState<EngineMode>('browser');
   const [source, setSource] = useState<AudioSourceKind>('mic');
@@ -114,7 +107,9 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
     initialPreset?.targetF0Hz ?? 215,
   );
   const [personaVoiceName, setPersonaVoiceName] = useState<string>(
-    initialPreset?.name ?? 'Yae Miko',
+    () =>
+      BROWSER_ONNX_MODELS.find((model) => model.id === initialOnnxModelId)?.name ??
+      initialOnnxModelId,
   );
   const [activeServerSampleId, setActiveServerSampleId] = useState<string | null>(
     options?.initialServerSampleId ?? 'YaeMiko_RVC',
@@ -193,7 +188,7 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
 
   // Browser Neural ONNX RVC State
   const [selectedOnnxId, setSelectedOnnxId] = useState<string>(
-    options?.initialOnnxModelId ?? 'TokinaShigure_o',
+    initialOnnxModelId,
   );
   const [onnxCustomName, setOnnxCustomName] = useState<string>('');
   const [contentVecReady, setContentVecReady] = useState<boolean>(false);
@@ -391,7 +386,7 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
     });
   }, [activeTargetF0Hz, finePitchOffsetSt, inputVoiceProfile, onnxTune]);
 
-  const applyPreset = useCallback((id: string, notify = true) => {
+  const applyPreset = useCallback((id: string) => {
     const preset = VOICE_PRESETS.find((p) => p.id === id);
     if (!preset) return;
     setActivePresetId(preset.id);
@@ -400,23 +395,17 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
     const next = { ...preset.params };
     setParams(next);
     engineRef.current?.updateParams(next);
-    if (notify) {
-      onDspPresetSelectedRef.current?.(preset.id);
-    }
   }, []);
 
-  const selectOnnxModel = useCallback((modelId: string, notify = true) => {
+  const selectOnnxModel = useCallback((modelId: string) => {
     const found = BROWSER_ONNX_MODELS.find((m) => m.id === modelId);
     if (!found) return;
     setOnnxCustomName('');
     setSelectedOnnxId(found.id);
     setOnnxTune(found.recommendedTune);
     setPersonaTargetF0Hz(found.targetF0Hz);
-    setPersonaVoiceName(found.name.split('—')[0]?.trim() || found.name);
+    setPersonaVoiceName(found.name);
     setOnnxVoiceReady(false);
-    if (notify) {
-      onOnnxModelSelectedRef.current?.(found.id);
-    }
   }, []);
 
   const syncServerSlotForModel = useCallback(
@@ -449,7 +438,7 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
         })();
       } else if (binding.serverSampleId && binding.displayName) {
         setServerNote(
-          `"${binding.displayName}" is not installed on AI Server yet — click Install on ${binding.displayName} in RVC Catalog to load its exact character voice.`,
+          `"${binding.displayName}" is not installed on AI Server yet — click Install on ${binding.displayName} in RVC Catalog to load that voice model.`,
         );
       }
     },
@@ -458,9 +447,13 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
 
   const applyModelVoice = useCallback(
     (binding: ModelVoiceBinding) => {
-      applyPreset(binding.dspPresetId, false);
+      applyPreset(binding.dspPresetId);
       setOnnxCustomName('');
       setSelectedOnnxId(binding.onnxModelId);
+      setPersonaVoiceName(
+        BROWSER_ONNX_MODELS.find((model) => model.id === binding.onnxModelId)?.name ??
+          binding.onnxModelId,
+      );
       setOnnxTune(binding.pitch);
       setOnnxVoiceReady(onnxEngineRef.current?.isRvcModelLoaded(binding.onnxModelId) ?? false);
       syncServerSlotForModel({
@@ -482,7 +475,10 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
         engineRef.current?.updateParams(next);
       }
       setPersonaTargetF0Hz(persona.targetF0Hz);
-      setPersonaVoiceName(persona.shortName);
+      setPersonaVoiceName(
+        BROWSER_ONNX_MODELS.find((model) => model.id === persona.onnxModelId)?.name ??
+          persona.onnxModelId,
+      );
       setActiveServerSampleId(persona.serverSampleId ?? null);
       setFinePitchOffsetSt(0);
       setOnnxCustomName('');

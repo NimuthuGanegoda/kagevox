@@ -20,6 +20,8 @@ export type OnnxVoiceModel = {
   recommendedTune: number;
   /** Target character fundamental pitch in Hz for automatic Male/Female speaker adaptation. */
   targetF0Hz: number;
+  /** Real model execution smoke test status; this does not certify perceived voice quality. */
+  inferenceStatus: "smoke-tested" | "preview";
   isV1?: boolean;
 };
 
@@ -46,6 +48,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/tokina_shigure/tokina_shigure_v2_40k_e100_simple.onnx",
     recommendedTune: 10,
     targetF0Hz: 215,
+    inferenceStatus: "smoke-tested",
   },
   {
     id: "Tsukuyomi-chan_o",
@@ -57,6 +60,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/tsukuyomi-chan/tsukuyomi_v2_40k_e100_simple.onnx",
     recommendedTune: 12,
     targetF0Hz: 248,
+    inferenceStatus: "preview",
   },
   {
     id: "KikotoKurage_o",
@@ -68,6 +72,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/kikoto_kurage/kikoto_kurage_v2_40k_e100_simple.onnx",
     recommendedTune: 10,
     targetF0Hz: 226,
+    inferenceStatus: "preview",
   },
   {
     id: "KikotoMahiro_o",
@@ -79,6 +84,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/kikoto_mahiro/kikoto_mahiro_v2_40k_simple.onnx",
     recommendedTune: 10,
     targetF0Hz: 246,
+    inferenceStatus: "preview",
   },
   {
     id: "Amitaro_o",
@@ -90,6 +96,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/rvc_v2_alpha/amitaro/amitaro_v2_40k_e100_simple.onnx",
     recommendedTune: 12,
     targetF0Hz: 266,
+    inferenceStatus: "preview",
   },
   {
     id: "JVNV_F1_o",
@@ -101,6 +108,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_F1/JVNV_F1_20e_920s_best_epoch.onnx",
     recommendedTune: 10,
     targetF0Hz: 224,
+    inferenceStatus: "smoke-tested",
   },
   {
     id: "JVNV_F2_o",
@@ -112,6 +120,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_F2/JVNV_F2_20e_1040s_best_epoch.onnx",
     recommendedTune: 8,
     targetF0Hz: 204,
+    inferenceStatus: "preview",
   },
   {
     id: "JVNV_M1_o",
@@ -123,6 +132,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_M1/JVNV_M1_100e_4600s.onnx",
     recommendedTune: 0,
     targetF0Hz: 126,
+    inferenceStatus: "preview",
   },
   {
     id: "JVNV_M2_o",
@@ -134,6 +144,7 @@ export const BROWSER_ONNX_MODELS: OnnxVoiceModel[] = [
       "https://huggingface.co/wok000/vcclient_model/resolve/main/v2.1/sample/JVNV_M2/JVNV_M2_100e_4900s.onnx",
     recommendedTune: -3,
     targetF0Hz: 98,
+    inferenceStatus: "preview",
   },
 ];
 

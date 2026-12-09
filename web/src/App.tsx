@@ -88,8 +88,6 @@ import { fetchCachedVrmBlobUrl, getBuiltInVrmById, type BuiltInVrmModel } from '
 import {
   CHARACTER_PERSONAS,
   findPersonaByAvatarPreset,
-  findPersonaByDspPreset,
-  findPersonaByOnnxModel,
   getPersonaById,
   type CharacterPersona,
 } from './studio/characterPersonas';
@@ -377,11 +375,6 @@ function App() {
     linkAvatarAndVoiceRef.current = linkAvatarAndVoice;
   }, [linkAvatarAndVoice]);
 
-  const activePersonaIdRef = useRef(activePersonaId);
-  useEffect(() => {
-    activePersonaIdRef.current = activePersonaId;
-  }, [activePersonaId]);
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -400,10 +393,6 @@ function App() {
   }, [perfBudget]);
 
   const stopStandaloneMicRef = useRef<() => void>(() => {});
-  const activatePersonaAvatarRef = useRef<(persona: CharacterPersona) => Promise<void>>(
-    async () => {},
-  );
-  const voiceApiRef = useRef<ReturnType<typeof useVoiceStudio> | null>(null);
 
   const voice = useVoiceStudio({
     initialOnnxModelId: initialPersona.onnxModelId,
@@ -414,34 +403,7 @@ function App() {
     onnxLowMemory: perfBudget.onnxLowMemory,
     onnxLiveHop16k: perfBudget.onnxLiveHop16k,
     onBeforeMicStart: () => stopStandaloneMicRef.current(),
-    onOnnxModelSelected: (modelId) => {
-      if (!linkAvatarAndVoiceRef.current) return;
-      const persona = findPersonaByOnnxModel(modelId, activePersonaIdRef.current);
-      if (persona) {
-        setActivePersonaId(persona.id);
-        setAppearance(AVATAR_PRESETS[persona.avatarPresetId]);
-        activeAccentRef.current = persona.accentHex;
-        // Keep Live DSP preset aligned with the chosen Neural ONNX voice
-        voiceApiRef.current?.applyPreset(persona.dspPresetId, false);
-        void activatePersonaAvatarRef.current(persona);
-      }
-    },
-    onDspPresetSelected: (presetId) => {
-      if (!linkAvatarAndVoiceRef.current) return;
-      const persona = findPersonaByDspPreset(presetId);
-      if (persona) {
-        setActivePersonaId(persona.id);
-        setAppearance(AVATAR_PRESETS[persona.avatarPresetId]);
-        activeAccentRef.current = persona.accentHex;
-        // Keep Neural ONNX & AI Server voice aligned with the chosen Live DSP character
-        voiceApiRef.current?.applyPersonaVoice(persona);
-        void activatePersonaAvatarRef.current(persona);
-      }
-    },
   });
-  useEffect(() => {
-    voiceApiRef.current = voice;
-  }, [voice]);
 
   const vtuber = useVtuber();
   const {
@@ -926,10 +888,6 @@ function App() {
     [activateBuiltInLive2d, activateBuiltInVrm, activatePersonaPortrait],
   );
 
-  useEffect(() => {
-    activatePersonaAvatarRef.current = activatePersonaAvatar;
-  }, [activatePersonaAvatar]);
-
   // ---- Model Hub: fetch any built-in VRM rig straight into the live 3D renderer ----
   const handleLoadBuiltInVrm = useCallback(
     (model: BuiltInVrmModel) => {
@@ -971,7 +929,7 @@ function App() {
     [],
   );
 
-  // Clicking ANY Anime Cast character displays their authentic illustrated 2.5D character rig + paired voice!
+  // Avatar presets and source voice models remain independent unless the user enables voice suggestions.
   const handleSelectPersona = useCallback(
     (persona: CharacterPersona) => {
       setActivePersonaId(persona.id);
@@ -2051,7 +2009,7 @@ function App() {
       if (data.voice) {
         if (data.voice.mode) voice.setMode(data.voice.mode);
         if (data.voice.dspPresetId) voice.applyPreset(data.voice.dspPresetId);
-        if (data.voice.onnxModelId) voice.selectOnnxModel(data.voice.onnxModelId, false);
+        if (data.voice.onnxModelId) voice.selectOnnxModel(data.voice.onnxModelId);
         if (typeof data.voice.onnxPitch === 'number') voice.setOnnxTune(data.voice.onnxPitch);
         const p = data.voice.personaId ? getPersonaById(data.voice.personaId) : undefined;
         if (p) {
@@ -2283,7 +2241,7 @@ function App() {
           </div>
 
           <div className="kv-header-group center">
-            <div className="kv-persona-pill" title="Active VTuber character and voice pairing">
+            <div className="kv-persona-pill" title="Active avatar; source voice model is selected separately">
               {activePersonaId && activePersona.portraitUrl && (
                 <img src={activePersona.portraitUrl} alt="" className="kv-persona-dot-img" />
               )}

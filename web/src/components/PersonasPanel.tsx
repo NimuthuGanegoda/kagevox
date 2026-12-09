@@ -126,10 +126,10 @@ export function PersonasPanel({
             type="button"
             className={`kv-pill-toggle ${linkAvatarAndVoice ? 'on' : ''}`}
             onClick={() => onToggleLink(!linkAvatarAndVoice)}
-            title="Optionally link avatar selection to a voice preset; this does not train or verify a voice"
+            title="Apply the avatar's suggested pitch and voice model. The selected model keeps its own source identity."
           >
             {linkAvatarAndVoice ? <LinkIcon size={11} /> : <UnlinkIcon size={11} />}
-            <span>{linkAvatarAndVoice ? 'Pair voice: on' : 'Pair voice: off'}</span>
+            <span>{linkAvatarAndVoice ? 'Voice suggestions: on' : 'Voice suggestions: off'}</span>
           </button>
         </div>
 

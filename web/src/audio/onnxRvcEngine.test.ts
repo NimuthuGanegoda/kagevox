@@ -92,4 +92,15 @@ describe("onnxRvcEngine pitch & tensor utilities", () => {
     expect(median).toBe(121);
     expect(computeVoicedMedianHz(new Float32Array([0, 0, 0]))).toBeNull();
   });
+
+  it("distinguishes actual inference smoke tests from preview models", () => {
+    expect(
+      BROWSER_ONNX_MODELS.filter((model) => model.inferenceStatus === "smoke-tested").map(
+        (model) => model.id,
+      ),
+    ).toEqual(["TokinaShigure_o", "JVNV_F1_o"]);
+    expect(
+      BROWSER_ONNX_MODELS.filter((model) => model.inferenceStatus === "preview"),
+    ).toHaveLength(7);
+  });
 });

@@ -105,6 +105,30 @@ describe("VoiceProcessor DSP pitch & noise gate", () => {
     expect(up.length).toBe(4);
   });
 
+  it("filters frequencies above the target Nyquist limit when downsampling model audio", () => {
+    const fromRate = 48000;
+    const toRate = 16000;
+    const tone = (frequency: number) => {
+      const samples = new Float32Array(fromRate);
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = 0.5 * Math.sin((2 * Math.PI * frequency * i) / fromRate);
+      }
+      return resampleFloat32(samples, fromRate, toRate);
+    };
+    const rms = (samples: Float32Array) => {
+      let energy = 0;
+      for (let i = 500; i < samples.length - 500; i++) {
+        energy += (samples[i] ?? 0) ** 2;
+      }
+      return Math.sqrt(energy / (samples.length - 1000));
+    };
+    const speechBand = rms(tone(1000));
+    const aboveNyquist = rms(tone(12000));
+
+    expect(speechBand).toBeGreaterThan(0.34);
+    expect(aboveNyquist).toBeLessThan(speechBand * 0.02);
+  });
+
   it("builds AudioWorklet module URL cleanly", () => {
     const origCreate = URL.createObjectURL;
     let seenBlob: Blob | null = null;

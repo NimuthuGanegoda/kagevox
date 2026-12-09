@@ -311,13 +311,14 @@ def run_preflight(launch_args):
     return errors, warnings
 
 
-_THEME_BG = wx.Colour(20, 22, 31)
-_THEME_CARD = wx.Colour(28, 31, 44)
-_THEME_HEADER = wx.Colour(15, 17, 25)
-_THEME_TEXT = wx.Colour(241, 244, 250)
-_THEME_MUTED = wx.Colour(154, 164, 184)
-_THEME_ACCENT = wx.Colour(244, 114, 182)
-_THEME_DIVIDER = wx.Colour(46, 52, 72)
+_THEME_BG = wx.Colour(8, 8, 9)
+_THEME_CARD = wx.Colour(23, 23, 25)
+_THEME_HEADER = wx.Colour(12, 12, 14)
+_THEME_SURFACE = wx.Colour(17, 17, 19)
+_THEME_TEXT = wx.Colour(245, 244, 244)
+_THEME_MUTED = wx.Colour(151, 145, 147)
+_THEME_ACCENT = wx.Colour(239, 52, 59)
+_THEME_DIVIDER = wx.Colour(48, 45, 47)
 
 
 class SectionHeader(wx.Panel):
@@ -377,6 +378,8 @@ class OptionPanel(wx.Panel):
         if self.type == 0:
             self.control = wx.Choice(self, wx.ID_ANY, choices=choices)
             self.control.SetMinSize(wx.Size(260, -1))
+            self.control.SetBackgroundColour(_THEME_SURFACE)
+            self.control.SetForegroundColour(_THEME_TEXT)
             try:
                 if default is not None:
                     if self.mapping:
@@ -400,6 +403,8 @@ class OptionPanel(wx.Panel):
         elif self.type == 2:
             self.control = wx.TextCtrl(self, wx.ID_ANY)
             self.control.SetMinSize(wx.Size(260, -1))
+            self.control.SetBackgroundColour(_THEME_SURFACE)
+            self.control.SetForegroundColour(_THEME_TEXT)
             try:
                 if default is not None:
                     if self.mapping:
@@ -414,6 +419,7 @@ class OptionPanel(wx.Panel):
             self.control = wx.Slider(self, wx.ID_ANY, value=50, minValue=0, maxValue=100,
                                      style=wx.SL_HORIZONTAL)
             self.control.SetMinSize(wx.Size(200, -1))
+            self.control.SetBackgroundColour(_THEME_CARD)
 
             # Add a label to show the float value
             self.valueLabel = wx.StaticText(self, wx.ID_ANY, "0.5000")
@@ -561,13 +567,13 @@ class LauncherPanel(wx.Panel):
 
         brandSizer = wx.BoxSizer(wx.VERTICAL)
         titleRow = wx.BoxSizer(wx.HORIZONTAL)
-        stEasy = wx.StaticText(headerPanel, wx.ID_ANY, "Easy")
+        stEasy = wx.StaticText(headerPanel, wx.ID_ANY, "Kage")
         f = stEasy.GetFont()
         f.SetWeight(wx.FONTWEIGHT_HEAVY)
         f = f.MakeLarger()
         stEasy.SetFont(f)
         stEasy.SetForegroundColour(_THEME_TEXT)
-        stVtuber = wx.StaticText(headerPanel, wx.ID_ANY, "Vtuber")
+        stVtuber = wx.StaticText(headerPanel, wx.ID_ANY, "Vox")
         f2 = stVtuber.GetFont()
         f2.SetWeight(wx.FONTWEIGHT_LIGHT)
         f2 = f2.MakeLarger()
@@ -577,7 +583,7 @@ class LauncherPanel(wx.Panel):
         titleRow.Add(stVtuber, 0, wx.ALIGN_CENTER_VERTICAL)
         brandSizer.Add(titleRow, 0)
 
-        subtitle = wx.StaticText(headerPanel, wx.ID_ANY, "DESKTOP STUDIO LAUNCHER")
+        subtitle = wx.StaticText(headerPanel, wx.ID_ANY, "AVATAR DESKTOP STUDIO")
         subFont = subtitle.GetFont()
         subFont.SetPointSize(max(7, subFont.GetPointSize() - 2))
         subFont.SetWeight(wx.FONTWEIGHT_BOLD)
@@ -600,7 +606,7 @@ class LauncherPanel(wx.Panel):
         self.btnLaunch = wx.Button(headerPanel, label="Save && Launch")
         self.btnLaunch.SetMinSize(wx.Size(136, 36))
         self.btnLaunch.SetBackgroundColour(_THEME_ACCENT)
-        self.btnLaunch.SetForegroundColour(wx.Colour(15, 17, 25))
+        self.btnLaunch.SetForegroundColour(_THEME_TEXT)
         bf = self.btnLaunch.GetFont()
         bf.SetWeight(wx.FONTWEIGHT_BOLD)
         self.btnLaunch.SetFont(bf)
@@ -628,6 +634,8 @@ class LauncherPanel(wx.Panel):
         self._profiles = load_saved_profiles(_PROFILES_PATH)
         self.profileChoice = wx.Choice(profileBar, choices=sorted(self._profiles.keys()))
         self.profileChoice.SetMinSize(wx.Size(210, -1))
+        self.profileChoice.SetBackgroundColour(_THEME_SURFACE)
+        self.profileChoice.SetForegroundColour(_THEME_TEXT)
         profileSizer.Add(self.profileChoice, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
 
         self.btnLoadProfile = wx.Button(profileBar, label="Load")
@@ -635,6 +643,8 @@ class LauncherPanel(wx.Panel):
         self.btnDeleteProfile = wx.Button(profileBar, label="Delete")
         for b in (self.btnLoadProfile, self.btnSaveProfile, self.btnDeleteProfile):
             b.SetMinSize(wx.Size(78, 28))
+            b.SetBackgroundColour(_THEME_SURFACE)
+            b.SetForegroundColour(_THEME_TEXT)
             profileSizer.Add(b, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
         profileSizer.AddSpacer(8)
         profileBar.SetSizer(profileSizer)
@@ -1237,8 +1247,8 @@ class MainFrame(wx.Frame):
         panel = LauncherPanel(self)
         self.fSizer.Add(panel, 1, wx.EXPAND)
         self.SetSizer(self.fSizer)
-        self.SetMinSize(wx.Size(660, 520))
-        self.SetSize(wx.Size(760, 720))
+        self.SetMinSize(wx.Size(720, 560))
+        self.SetSize(wx.Size(900, 780))
         self.Centre()
 
 

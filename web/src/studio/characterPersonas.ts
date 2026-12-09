@@ -16,9 +16,9 @@ export interface CharacterPersona {
   vrmStyle: VrmCharacterStyle;
   /** Optional bundled 768x768 RGBA illustrated portrait for Cast preview & 2.5D mode. */
   portraitUrl?: string;
-  /** Verified HTTP-200 HuggingFace ONNX RVC v2 voice model ID in BROWSER_ONNX_MODELS. */
+  /** Suggested source voice model when optional avatar voice suggestions are enabled. */
   onnxModelId: string;
-  /** Matching exact character PyTorch RVC checkpoint in CURATED_AI_MODELS (Local AI Server). */
+  /** Suggested Local AI Server voice model ID; it is not asserted to be character-trained. */
   serverSampleId?: string;
   /** Tailored zero-latency AudioWorklet Live DSP preset ID in VOICE_PRESETS. */
   dspPresetId: string;
@@ -33,8 +33,9 @@ export interface CharacterPersona {
 /**
  * Unified KageVox Character Personas pairing real 3D rigged VRM avatars (with
  * full face tracking, blinking, gaze, lip-sync visemes, and SpringBone hair)
- * with instant Live DSP voice profiles, verified HTTP-200 Browser ONNX RVC v2
- * models, and Local AI Server PyTorch RVC models.
+ * with instant Live DSP voice profiles and suggested browser/server voice
+ * models. Suggested models retain their upstream voice identities; they are
+ * not checkpoints trained on the illustrated characters.
  */
 export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
   {
@@ -63,7 +64,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 215,
     accentHex: '#f598b6',
     secondaryHex: '#a855f7',
-    tagline: '2.5D kitsune shrine maiden rig · sakura fox ears, gold earrings & teasing alto voice',
+    tagline: 'Kitsune shrine maiden · sakura fox ears and gold accents',
   },
   {
     id: 'makima',
@@ -90,7 +91,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 204,
     accentHex: '#d9655b',
     secondaryHex: '#e8a832',
-    tagline: '2.5D Public Safety suit rig · ringed golden gaze, coral braid & commanding alto voice',
+    tagline: 'Public Safety suit · ringed golden gaze and coral braid',
   },
   {
     id: 'power',
@@ -117,7 +118,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 256,
     accentHex: '#f4c4ba',
     secondaryHex: '#dc2626',
-    tagline: '2.5D blood-fiend rig · crimson horns, cross-pupil eyes & chaotic soprano voice',
+    tagline: 'Blood fiend · crimson horns and cross-pupil eyes',
   },
   {
     id: 'hinata',
@@ -144,7 +145,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 248,
     accentHex: '#4c5887',
     secondaryHex: '#dcd2f4',
-    tagline: '2.5D hime-cut indigo rig · pearl lavender eyes & gentle soft-spoken voice',
+    tagline: 'Hime-cut indigo style · pearl lavender eyes',
   },
   {
     id: 'mikasa',
@@ -172,7 +173,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 208,
     accentHex: '#b91c1c',
     secondaryHex: '#64748b',
-    tagline: '2.5D sleek jet-black bob · crimson scarf & composed alto voice',
+    tagline: 'Sleek jet-black bob · crimson scarf',
   },
   {
     id: 'misa',
@@ -199,7 +200,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 266,
     accentHex: '#f3cf68',
     secondaryHex: '#e11d48',
-    tagline: '2.5D gothic blonde twin-tail idol rig · bright energetic soprano voice',
+    tagline: 'Gothic blonde twin-tail idol · bright stage styling',
   },
   {
     id: 'raiden',
@@ -227,7 +228,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 198,
     accentHex: '#8b5cf6',
     secondaryHex: '#c084fc',
-    tagline: '2.5D electro-violet braided rig · regal composed alto voice',
+    tagline: 'Electro-violet braided style · regal details',
   },
   {
     id: 'maki',
@@ -254,7 +255,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 210,
     accentHex: '#3a755b',
     secondaryHex: '#d97706',
-    tagline: '2.5D emerald ponytail rig · tinted glasses & sharp assertive voice',
+    tagline: 'Emerald ponytail · tinted glasses and sharp lines',
   },
   {
     id: 'gojo',
@@ -282,7 +283,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 126,
     accentHex: '#38bdf8',
     secondaryHex: '#e8eef7',
-    tagline: '2.5D high-collar sorcerer rig · snow-white hair, Six Eyes cyan & tenor voice',
+    tagline: 'High-collar sorcerer · snow-white hair and cyan accents',
   },
   {
     id: 'sakura',
@@ -306,7 +307,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 224,
     accentHex: '#ff5c94',
     secondaryHex: '#a34fd6',
-    tagline: 'Flagship studio idol · Tsukuyomi-chan ONNX pairing',
+    tagline: 'Flagship studio idol · red-and-black stage styling',
   },
   {
     id: 'kitsune',
@@ -330,7 +331,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 205,
     accentHex: '#f48fb1',
     secondaryHex: '#dc2626',
-    tagline: 'Mystic fox spirit · Kikoto Mahiro ONNX pairing',
+    tagline: 'Mystic fox spirit · moonlit shrine styling',
   },
   {
     id: 'neko',
@@ -354,7 +355,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 262,
     accentHex: '#5b8def',
     secondaryHex: '#f59e0b',
-    tagline: 'Playful neon catgirl · Amitaro ONNX pairing',
+    tagline: 'Playful neon catgirl · luminous streetwear',
   },
   {
     id: 'cyber',
@@ -378,7 +379,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 220,
     accentHex: '#22d3ee',
     secondaryHex: '#8b5cf6',
-    tagline: 'Netrunner synth · Kikoto Kurage ONNX + Cyber Comms DSP',
+    tagline: 'Netrunner synth · cybernetic accents',
   },
   {
     id: 'midnight',
@@ -402,7 +403,7 @@ export const CHARACTER_PERSONAS: readonly CharacterPersona[] = [
     targetF0Hz: 96,
     accentHex: '#ef4444',
     secondaryHex: '#2d2438',
-    tagline: 'Nocturnal gothic demon · JVNV Male Baritone ONNX pairing',
+    tagline: 'Nocturnal gothic demon · midnight palette',
   },
 ];
 
@@ -419,25 +420,4 @@ export function findPersonaByAvatarPreset(
 ): CharacterPersona | undefined {
   if (avatarPresetId === 'custom') return undefined;
   return CHARACTER_PERSONAS.find((p) => p.avatarPresetId === avatarPresetId);
-}
-
-export function findPersonaByOnnxModel(
-  onnxModelId: string,
-  preferredPersonaId?: string | null,
-): CharacterPersona | undefined {
-  if (preferredPersonaId) {
-    const preferred = CHARACTER_PERSONAS.find(
-      (p) => p.id === preferredPersonaId && p.onnxModelId === onnxModelId,
-    );
-    if (preferred) return preferred;
-  }
-  return CHARACTER_PERSONAS.find((p) => p.onnxModelId === onnxModelId);
-}
-
-export function findPersonaByDspPreset(dspPresetId: string): CharacterPersona | undefined {
-  return CHARACTER_PERSONAS.find((p) => p.dspPresetId === dspPresetId);
-}
-
-export function findPersonaByServerSample(serverSampleId: string): CharacterPersona | undefined {
-  return CHARACTER_PERSONAS.find((p) => p.serverSampleId === serverSampleId);
 }

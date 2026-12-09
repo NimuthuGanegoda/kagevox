@@ -467,7 +467,7 @@ function AdvancedVoicePanel({
             >
               {BROWSER_ONNX_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} ({Math.round(m.sampleRate / 1000)}k · {m.recommendedTune >= 0 ? `+${m.recommendedTune}` : m.recommendedTune} st)
+                  {m.name} ({Math.round(m.sampleRate / 1000)}k · {m.inferenceStatus === 'smoke-tested' ? 'tested' : 'preview'})
                 </option>
               ))}
             </select>
@@ -485,6 +485,9 @@ function AdvancedVoicePanel({
                     <div className="kv-model-top">
                       <span className="kv-model-name">{model.name}</span>
                       <span className="kv-tag mono">{Math.round(model.sampleRate / 1000)}k</span>
+                      <span className={`kv-tag ${model.inferenceStatus === 'smoke-tested' ? 'ok' : 'warn'}`}>
+                        {model.inferenceStatus === 'smoke-tested' ? 'Inference tested' : 'Preview'}
+                      </span>
                     </div>
                     <span className="kv-model-desc">{model.description}</span>
                   </button>

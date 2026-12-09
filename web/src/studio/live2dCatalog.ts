@@ -25,9 +25,9 @@ export interface BuiltInLive2DModel {
   gender: 'feminine' | 'masculine' | 'mascot';
   physicsLabel: string;
   expressionCount: number;
-  /** Matched Browser ONNX RVC v2 voice model ID when wearing this Live2D rig directly. */
+  /** Suggested browser ONNX source voice model ID when this avatar is selected with voice suggestions enabled. */
   defaultOnnxModelId: string;
-  /** Matched Live DSP preset ID when wearing this Live2D rig directly. */
+  /** Suggested Live DSP preset ID when this avatar is selected with voice suggestions enabled. */
   defaultDspPresetId: string;
   /** Recommended pitch transposition in semitones for Neural ONNX. */
   defaultPitch: number;

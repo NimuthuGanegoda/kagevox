@@ -136,15 +136,19 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
                 )}
                 {BROWSER_ONNX_MODELS.map((model) => (
                   <option key={model.id} value={model.id}>
-                    {model.name}
+                    {model.name} ·{" "}
+                    {model.inferenceStatus === "smoke-tested"
+                      ? "inference tested"
+                      : "preview"}
                   </option>
                 ))}
               </select>
             </label>
             <p className="studio-footnote">
-              First use downloads ~234 MB (ContentVec FP16 + voice model, cached
-              once in your browser). Fast WebGPU streams continuously; CPU uses
-              phrase mode automatically.
+              Voice names identify the source model, not the avatar. First use
+              downloads ~234 MB, cached in your browser. “Inference tested”
+              means non-silent output was verified; perceived voice quality is
+              not certified.
             </p>
             <label className="studio-field">
               Capture buffer

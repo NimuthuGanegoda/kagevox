@@ -8,10 +8,11 @@ import { CommunityRvcPanel } from "./CommunityRvcPanel";
 interface Props {
   voice: VoiceStudioApi;
   advanced: React.ReactNode;
+  forceOpenAdvancedSeq?: number;
 }
 
 /** The everyday workflow; experimental/native controls stay behind an explicit disclosure. */
-export function FocusedVoicePanel({ voice, advanced }: Props) {
+export function FocusedVoicePanel({ voice, advanced, forceOpenAdvancedSeq = 0 }: Props) {
   const [tab, setTab] = useState<"live" | "clip">("live");
   const [preferredLiveMode, setPreferredLiveMode] = useState<"browser" | "onnx">("browser");
   const liveMode: "browser" | "onnx" =
@@ -29,7 +30,12 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
       void voice.handleToggleStart();
     }
   }, [voice, liveMode]);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [advancedState, setAdvancedState] = useState<{ open: boolean; seq: number }>({
+    open: false,
+    seq: 0,
+  });
+  const showAdvanced =
+    forceOpenAdvancedSeq > advancedState.seq ? true : advancedState.open;
   const running =
     voice.telemetry.running || voice.clipPlaying || voice.onnxLiveStreaming;
   const neural = liveMode === "onnx";
@@ -376,9 +382,13 @@ export function FocusedVoicePanel({ voice, advanced }: Props) {
       <button
         className="studio-advanced-toggle"
         aria-expanded={showAdvanced}
-        onClick={() => setShowAdvanced(!showAdvanced)}
+        onClick={() =>
+          setAdvancedState({ open: !showAdvanced, seq: forceOpenAdvancedSeq })
+        }
       >
-        {showAdvanced ? "Hide advanced tools" : "Advanced voice tools"}
+        {showAdvanced
+          ? "Hide advanced tools"
+          : "Advanced voice tools · Haru-122B, Fish Speech & AI Server"}
         <span>{showAdvanced ? "−" : "+"}</span>
       </button>
       {showAdvanced && <div className="studio-advanced">{advanced}</div>}

@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BROWSER_ONNX_MODELS } from '../audio/onnxRvcEngine';
+import { getHaruProfileByCatalogId } from '../audio/haruDuplexClient';
 import {
   FETCH_JOBS,
   MODEL_FAMILIES,
@@ -59,6 +60,7 @@ interface ModelHubPanelProps {
   onLoadLive2d?: (model: BuiltInLive2DModel) => void;
   onBrowseLive2dZip?: () => void;
   onSelectOnnx: (modelId: string) => void;
+  onOpenHaru?: (catalogId: string) => void;
 }
 
 interface RowState {
@@ -84,6 +86,7 @@ export function ModelHubPanel({
   onLoadLive2d,
   onBrowseLive2dZip,
   onSelectOnnx,
+  onOpenHaru,
 }: ModelHubPanelProps) {
   const [tab, setTab] = useState<HubTab>('models');
   const [category, setCategory] = useState<VoiceModelCategory | 'all'>('all');
@@ -124,7 +127,10 @@ export function ModelHubPanel({
     let cancelled = false;
     void (async () => {
       const cachedIds = await Promise.all(
-        jobs.map(async (job) => ((await isJobCached(job)) ? job.id : null)),
+        jobs.map(async (job) => {
+          if (job.target === 'haru') return null;
+          return (await isJobCached(job)) ? job.id : null;
+        }),
       );
       if (cancelled) return;
       setRows((prev) => {
@@ -307,6 +313,7 @@ export function ModelHubPanel({
           <span className="kv-tag accent">{summary.hololiveClass} Hololive-class</span>
           <span className="kv-tag">{summary.browserVoiceModels} in-browser</span>
           <span className="kv-tag">{summary.serverVoiceModels} server RVC</span>
+          <span className="kv-tag ok">{summary.fullDuplexModels} Haru duplex</span>
           <span className="kv-tag">{summary.ttsVoices} TTS</span>
         </div>
         <input
@@ -458,6 +465,7 @@ export function ModelHubPanel({
               const row = rows[job.id] ?? EMPTY_ROW;
               const builtIn = job.kind === 'avatar' ? getBuiltInVrmById(job.id) : undefined;
               const onnxEntry = BROWSER_ONNX_MODELS.find((m) => m.id === job.id);
+              const haruProfile = job.target === 'haru' ? getHaruProfileByCatalogId(job.id) : undefined;
               const busy = row.status === 'fetching';
               return (
                 <div className="kv-hub-row" key={job.id} data-kind={job.kind}>
@@ -467,8 +475,17 @@ export function ModelHubPanel({
                       {job.kind === 'avatar' && <span className="kv-tag mono">VRM</span>}
                       {job.kind === 'voice' && (
                         <span className="kv-tag mono">
-                          {job.target === 'server' ? 'RVC · server' : job.id.startsWith('piper-') ? 'TTS' : 'RVC · browser'}
+                          {job.target === 'haru'
+                            ? 'Haru · 7.5 Hz'
+                            : job.target === 'server'
+                              ? 'RVC · server'
+                              : job.id.startsWith('piper-')
+                                ? 'TTS'
+                                : 'RVC · browser'}
                         </span>
+                      )}
+                      {job.target === 'haru' && job.id.includes('Preview') && (
+                        <span className="kv-tag warn">Preview</span>
                       )}
                       {onnxEntry && (
                         <span className={`kv-tag ${onnxEntry.inferenceStatus === 'smoke-tested' ? 'ok' : 'warn'}`}>
@@ -557,7 +574,38 @@ export function ModelHubPanel({
                         Terms
                       </a>
                     )}
-                    {job.target === 'server' ? (
+                    {job.target === 'haru' ? (
+                      <>
+                        {onOpenHaru && (
+                          <button
+                            type="button"
+                            className="kv-chip-btn on"
+                            onClick={() => onOpenHaru(job.id)}
+                            title="Open Haru-122B full-duplex live voice call controls"
+                          >
+                            <WaveIcon size={11} /> <span>Open Haru</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="kv-chip-btn"
+                          onClick={() => {
+                            const cmd = haruProfile?.launchCommand ?? './start_haru.sh';
+                            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                              void navigator.clipboard.writeText(cmd).catch(() => {});
+                            }
+                            patchRow(job.id, {
+                              status: 'idle',
+                              message: `Run locally: ${cmd}${haruProfile ? ` (${haruProfile.hardware})` : ''}`,
+                            });
+                            setHubNote(`Haru launch command ready: ${cmd}`);
+                          }}
+                          title="Copy local launcher command for this Haru checkpoint"
+                        >
+                          <ServerIcon size={11} /> <span>Launch CLI</span>
+                        </button>
+                      </>
+                    ) : job.target === 'server' ? (
                       <button
                         type="button"
                         className="kv-chip-btn"

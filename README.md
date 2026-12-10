@@ -25,8 +25,11 @@ server for live DSP effects or browser model inference.
   path.
 - **Avatar stage** starts with a real bundled Live2D Cubism rig and expressions.
   Imported Live2D/VRM models and illustration previews are also available.
-- **Advanced voice tools** contains native server integration and detailed tuning.
-  Desktop integrations require their own runtimes, model files, and hardware.
+- **Advanced voice tools** contains native server integration, self-hosted
+  Fish Speech zero-shot cloning, **Haru-122B-A10B-Preview** (and **Haru-4B**)
+  full-duplex 7.5 Hz WebRTC spoken dialogue with live avatar lip-sync, and
+  detailed tuning. Desktop and full-duplex integrations require their own local
+  runtimes, model files, and hardware.
 
 Voice models and avatars are independent by default. Tokina Shigure,
 Tsukuyomi-chan, Kikoto, Amitaro, and JVNV are source voice identities; they are
@@ -49,7 +52,37 @@ separately, not bundled in this repository. The fetch CLI uses the same catalog:
 ```bash
 node scripts/fetch_models.mjs --list
 node scripts/fetch_models.mjs --kind voice --target browser --check
+node scripts/fetch_models.mjs --category full-duplex --check
 ```
+
+### Haru-122B-A10B-Preview (Full-Duplex 7.5 Hz Spoken Dialogue)
+
+KageVox includes catalog metadata, a loopback-safe FastAPI signaling proxy
+(`/api/haru/*`), a WebRTC full-duplex browser client (with live 24 kHz avatar
+lip-sync and DataChannel transcript/emotion streaming), and local launchers for
+[`higurashi-ai/Haru-122B-A10B-Preview`](https://huggingface.co/higurashi-ai/Haru-122B-A10B-Preview)
+(Apache-2.0, continually pretrained from `Qwen3.5-122B-A10B`, 122B total / 10B
+active parameters) and [`higurashi-ai/Haru-4B`](https://huggingface.co/higurashi-ai/Haru-4B):
+
+| Preset (`./start_haru.sh --model ...`) | Checkpoint | Local Hardware |
+| :--- | :--- | :--- |
+| `haru-122b-gguf-iq2` *(default)* | `Haru-122B-A10B-Preview-GGUF` (`IQ2_S-IQ4_XS`) via `haru_llama` | ~14 GB CUDA VRAM + 48 GB RAM |
+| `haru-122b-gguf-nvfp4` | `Haru-122B-A10B-Preview-GGUF` (`NVFP4`) via `haru_llama` | ~20 GB CUDA VRAM (RTX 4090) + 64 GB RAM |
+| `haru-122b-nvfp4` | `Haru-122B-A10B-Preview-NVFP4` via `vLLM-Omni` | 1× Blackwell GPU (RTX PRO 6000 / B200 / B300 / DGX Spark) |
+| `haru-122b-bf16` | `Haru-122B-A10B-Preview` (BF16) via `vLLM-Omni` | ~250 GB GPU VRAM (B300 or multi-GPU TP) |
+| `haru-4b` | `Haru-4B` dense via `haru` / `haru_mlx` | ~12 GB NVIDIA GPU or Apple Silicon |
+
+```bash
+# Start local Haru-122B-A10B-Preview full-duplex server on http://127.0.0.1:8998
+./start_haru.sh --model haru-122b-gguf-iq2
+```
+
+Then open **Model Hub → Voice Models → Full-Duplex Speech (Haru-122B)** (or
+**Voice Studio → Advanced voice tools → Neural TTS & Haru-122B Full-Duplex**),
+pick any 3 s+ voice reference clip, customize the character card, and click
+**Start Full-Duplex Call**. Haru checkpoints are Apache-2.0 research previews
+downloaded locally by `start_haru.sh` / `scripts/fetch_models.mjs`, never
+bundled in this repository.
 
 The native Python server and EasyVtuber desktop renderer remain optional for the
 web demo. They need their own environments and do not gain WebGPU support from
@@ -65,6 +98,8 @@ the website. For setup, use the developer and desktop guides linked above.
 | `client/` | Classic KageVox AI Voice Client React/Webpack frontend (served at `/` on the local voice server) |
 | `extension/` | Chrome unpacked virtual microphone extension (`VCClient Virtual Mic`) |
 | `start_kagevox.sh` / `start_kagevox.bat` | **Unified KageVox Launchers** (`--both`, `--voice`, `--vtuber`, `--vtuber-web`) |
+| `start_haru.sh` / `start_haru.bat` | **Haru-122B-A10B-Preview / Haru-4B Full-Duplex Launchers** (`haru_llama` GGUF, `haru_vllm`, `haru[webrtc]`) |
+| `start_fish_speech.sh` / `start_fish_speech.bat` | Self-hosted Fish Speech zero-shot local voice cloning launchers |
 | `start_local.sh` / `start_local.bat` / `install_windows.bat` | Voice server launchers & Windows zero-Python bootstrapper |
 | `setup_virtual_mic_linux.sh` / `setup_virtual_mic_windows.ps1` | One-command Linux PipeWire/PulseAudio & Windows VB-Cable virtual mic setup |
 | `scripts/fetch_models.mjs` / `models/` | Catalog-driven CLI downloader for VRM avatars + voice models (writes to git-ignored `models/`) |
@@ -112,7 +147,7 @@ npm install
 npm run dev          # Hot-reload dev server
 npm run typecheck    # Strict TypeScript checks
 npm run lint         # ESLint
-npm test             # Vitest (188 unit tests across VTuber + Voice + Personas + QA regressions)
+npm test             # Vitest (195 unit tests across VTuber + Voice + Haru + Personas + QA)
 npm run build        # Rebuilds production bundle into ../docs/
 ```
 
@@ -157,7 +192,8 @@ npm run build        # Rebuilds production bundle into ../docs/
 
 KageVox stands on the shoulders of two remarkable open-source ecosystems:
 
-- **Voice Changer Ecosystem:**
+- **Voice Changer & Full-Duplex Speech Ecosystem:**
+  - [higurashi-ai/Haru](https://github.com/higurashi-ai/Haru) (`Haru-122B-A10B-Preview` & `Haru-4B`, Apache-2.0) — Full-duplex 7.5 Hz spoken dialogue and zero-shot voice cloning
   - [w-okada/voice-changer (VC Client)](https://github.com/w-okada/voice-changer) — Real-time AI Voice Conversion foundation
   - [Tsukuyomi-chan Corpus (CV. Yumesaki Rei)](https://tyc.rei-yumesaki.net/material/corpus/) (`Copyright. Rei Yumesaki`)
   - [Amitaro's Onsozai kobo](https://amitaro.net/)

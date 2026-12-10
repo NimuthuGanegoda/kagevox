@@ -70,3 +70,21 @@ Cloud verification needs outbound HTTPS access to huggingface.co and its file
 hosts (*.huggingface.co and *.hf.co). The required domains are already proposed
 in the environment settings draft. Saving a draft alone does not apply network
 access to the running machine.
+
+## Haru-122B-A10B-Preview & Haru-4B catalog verification (2026-12-10)
+
+Five Apache-2.0 full-duplex speech checkpoints from `higurashi-ai` were added to
+`web/src/studio/modelCatalog.ts` (`target: 'haru'`, category `full-duplex`):
+
+- `Haru_122B_A10B_Preview_GGUF_IQ2` (`IQ2_S-IQ4_XS`, 2 GGUF shards + audio head + VibeVoice codec + tokenizer + config)
+- `Haru_122B_A10B_Preview_GGUF_NVFP4` (`NVFP4`, 2 GGUF shards + audio head + VibeVoice codec + tokenizer + config)
+- `Haru_122B_A10B_Preview_NVFP4` (Blackwell 56-shard vLLM-Omni checkpoint manifest)
+- `Haru_122B_A10B_Preview` (BF16 101-shard vLLM-Omni checkpoint manifest)
+- `Haru_4B` (dense 4B safetensors checkpoint + tokenizer/config)
+
+All 5 catalog entries (18 upstream Hugging Face URLs total) passed live HTTP
+200/206 reachability verification via
+`node scripts/fetch_models.mjs --category full-duplex --check`. Full local
+122B inference requires dedicated GPU/RAM hardware (`~14 GB VRAM + 48 GB RAM`
+minimum for `IQ2_S-IQ4_XS` via `haru_llama`) and remains preview status per
+upstream `higurashi-ai/Haru-122B-A10B-Preview`.

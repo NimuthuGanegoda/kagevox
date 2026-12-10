@@ -42,6 +42,8 @@ describe('ModelHubPanel', () => {
     expect(html).toContain('vrm-samples');
     expect(html).toContain('ContentVec');
     expect(html).toContain('piper');
+    expect(html).toContain('Haru-122B-A10B-Preview');
+    expect(html).toContain('Haru duplex');
   });
 
   it('renders with and without a connected local AI server', () => {

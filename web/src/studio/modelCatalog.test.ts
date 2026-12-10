@@ -48,6 +48,7 @@ describe('KageVox Model Hub fetch catalog', () => {
     }
     expect(summary.browserVoiceModels).toBeGreaterThanOrEqual(9);
     expect(summary.serverVoiceModels).toBeGreaterThanOrEqual(9);
+    expect(summary.fullDuplexModels).toBeGreaterThanOrEqual(5);
     expect(summary.ttsVoices).toBeGreaterThanOrEqual(3);
     expect(summary.supportGraphs).toBe(2);
     expect(summary.total).toBe(FETCH_JOBS.length);
@@ -95,9 +96,22 @@ describe('KageVox Model Hub fetch catalog', () => {
     for (const meta of VOICE_MODEL_CATEGORIES) {
       expect(Array.isArray(groups[meta.id])).toBe(true);
     }
+    expect(groups['full-duplex'].length).toBeGreaterThanOrEqual(5);
     expect(groups['hololive-class'].length).toBeGreaterThanOrEqual(2);
     expect(groups.tts.length).toBeGreaterThanOrEqual(3);
     expect(groups.support.length).toBe(2);
+
+    const haru = queryFetchJobs({ search: 'haru-122b-a10b-preview' });
+    expect(haru.map((j) => j.id)).toEqual(
+      expect.arrayContaining([
+        'Haru_122B_A10B_Preview_GGUF_IQ2',
+        'Haru_122B_A10B_Preview_GGUF_NVFP4',
+        'Haru_122B_A10B_Preview_NVFP4',
+        'Haru_122B_A10B_Preview',
+      ]),
+    );
+    expect(categorizeVoiceJob(getFetchJobById('Haru_122B_A10B_Preview_GGUF_IQ2')!)).toBe('full-duplex');
+    expect(queryFetchJobs({ family: 'full-duplex' }).every((j) => j.target === 'haru')).toBe(true);
 
     const gura = queryFetchJobs({ search: 'gura' });
     expect(gura.map((j) => j.id)).toContain('GawrGura_RVC');
@@ -119,6 +133,7 @@ describe('KageVox Model Hub fetch catalog', () => {
       'vrm',
       'rvc-browser',
       'rvc-server',
+      'full-duplex',
       'tts',
       'support',
     ]);

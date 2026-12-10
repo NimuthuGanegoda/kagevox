@@ -88,6 +88,16 @@ export const MODEL_UPSTREAM_SOURCES: readonly ModelUpstreamSource[] = [
     cors: true,
   },
   {
+    id: 'hf-higurashi-haru',
+    kind: 'huggingface',
+    label: 'Hugging Face · higurashi-ai/Haru-122B-A10B-Preview + Haru-4B',
+    baseUrl: 'https://huggingface.co/higurashi-ai/Haru-122B-A10B-Preview',
+    provides:
+      'Full-duplex 7.5 Hz spoken dialogue & zero-shot voice cloning checkpoints (Haru-122B-A10B-Preview BF16 / NVFP4 / GGUF and Haru-4B)',
+    licenseNote: 'Apache-2.0 — open weights and inference code (research preview)',
+    cors: true,
+  },
+  {
     id: 'hf-rhasspy-piper',
     kind: 'huggingface',
     label: 'Hugging Face · rhasspy/piper-voices',
@@ -131,10 +141,10 @@ export const MODEL_UPSTREAM_SOURCES: readonly ModelUpstreamSource[] = [
 
 /** `avatar` = 3D VRM model, `voice` = voice model, `support` = shared helper graph. */
 export type FetchModelKind = 'avatar' | 'voice' | 'support';
-/** Where a fetched artifact is consumed: the browser or the local Python server. */
-export type FetchTarget = 'browser' | 'server';
+/** Where a fetched artifact is consumed: browser Cache API, local RVC server, or local Haru full-duplex server. */
+export type FetchTarget = 'browser' | 'server' | 'haru';
 /** Upstream serialization of the artifact. */
-export type FetchFormat = 'vrm' | 'onnx' | 'pth' | 'zip' | 'index' | 'json';
+export type FetchFormat = 'vrm' | 'onnx' | 'pth' | 'zip' | 'index' | 'json' | 'gguf' | 'safetensors';
 
 export interface FetchJob {
   /** Stable ID (matches BROWSER_ONNX_MODELS / CURATED_AI_MODELS ids where relevant). */
@@ -796,10 +806,171 @@ const VRM_AVATAR_JOBS: FetchJob[] = [
   },
 ];
 
+/** Full-duplex 7.5 Hz spoken dialogue & zero-shot voice cloning models (higurashi-ai/Haru). */
+const HARU_DUPLEX_JOBS: FetchJob[] = [
+  {
+    id: 'Haru_122B_A10B_Preview_GGUF_IQ2',
+    kind: 'voice',
+    target: 'haru',
+    format: 'gguf',
+    name: 'Haru-122B-A10B-Preview · GGUF (IQ2_S-IQ4_XS)',
+    franchise: 'Higurashi AI · Full-Duplex 7.5 Hz MoE (122B / 10B active)',
+    hololiveClass: true,
+    url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/IQ2_S-IQ4_XS/Haru-122B-A10B-Preview-IQ2_S-IQ4_XS-00001-of-00002.gguf`,
+    termsUrl: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF`,
+    license: 'Apache-2.0',
+    credit: 'higurashi-ai (Qwen3.5-122B-A10B + VibeVoice codec)',
+    description:
+      'Full-duplex 7.5 Hz spoken dialogue + zero-shot voice cloning via llama.cpp (~14 GB VRAM + 48 GB RAM · preview)',
+    sizeLabel: '~51 GB (GGUF)',
+    sampleRate: 24000,
+    companions: [
+      {
+        label: 'shard 2/2 .gguf',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/IQ2_S-IQ4_XS/Haru-122B-A10B-Preview-IQ2_S-IQ4_XS-00002-of-00002.gguf`,
+        format: 'gguf',
+      },
+      {
+        label: 'audio head .safetensors',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/IQ2_S-IQ4_XS/Haru-122B-A10B-Preview-IQ2_S-IQ4_XS-audio.safetensors`,
+        format: 'safetensors',
+      },
+      {
+        label: 'VibeVoice codec .safetensors',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/codec.safetensors`,
+        format: 'safetensors',
+      },
+      {
+        label: 'tokenizer .json',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/tokenizer.json`,
+        format: 'json',
+      },
+      {
+        label: 'config .json',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/config.json`,
+        format: 'json',
+      },
+    ],
+  },
+  {
+    id: 'Haru_122B_A10B_Preview_GGUF_NVFP4',
+    kind: 'voice',
+    target: 'haru',
+    format: 'gguf',
+    name: 'Haru-122B-A10B-Preview · GGUF (NVFP4)',
+    franchise: 'Higurashi AI · Full-Duplex 7.5 Hz MoE (122B / 10B active)',
+    hololiveClass: true,
+    url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/NVFP4/Haru-122B-A10B-Preview-NVFP4-00001-of-00002.gguf`,
+    termsUrl: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF`,
+    license: 'Apache-2.0',
+    credit: 'higurashi-ai (Qwen3.5-122B-A10B + VibeVoice codec)',
+    description:
+      'Full-duplex 7.5 Hz spoken dialogue + zero-shot voice cloning via llama.cpp NVFP4 (~20 GB VRAM RTX 4090 + 64 GB RAM · preview)',
+    sizeLabel: '~75 GB (GGUF)',
+    sampleRate: 24000,
+    companions: [
+      {
+        label: 'shard 2/2 .gguf',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/NVFP4/Haru-122B-A10B-Preview-NVFP4-00002-of-00002.gguf`,
+        format: 'gguf',
+      },
+      {
+        label: 'audio head .safetensors',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/NVFP4/Haru-122B-A10B-Preview-NVFP4-audio.safetensors`,
+        format: 'safetensors',
+      },
+      {
+        label: 'VibeVoice codec .safetensors',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/codec.safetensors`,
+        format: 'safetensors',
+      },
+      {
+        label: 'tokenizer .json',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/tokenizer.json`,
+        format: 'json',
+      },
+      {
+        label: 'config .json',
+        url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-GGUF/resolve/main/config.json`,
+        format: 'json',
+      },
+    ],
+  },
+  {
+    id: 'Haru_122B_A10B_Preview_NVFP4',
+    kind: 'voice',
+    target: 'haru',
+    format: 'json',
+    name: 'Haru-122B-A10B-Preview · NVFP4 (vLLM-Omni)',
+    franchise: 'Higurashi AI · Full-Duplex 7.5 Hz MoE (Blackwell)',
+    hololiveClass: true,
+    url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-NVFP4/resolve/main/config.json`,
+    termsUrl: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview-NVFP4`,
+    license: 'Apache-2.0',
+    credit: 'higurashi-ai',
+    description:
+      '56-shard NVFP4 checkpoint for 1x Blackwell GPU (RTX PRO 6000 / B200 / B300 / DGX Spark) via vLLM-Omni (preview)',
+    sizeLabel: '~75 GB (56 shards)',
+    sampleRate: 24000,
+  },
+  {
+    id: 'Haru_122B_A10B_Preview',
+    kind: 'voice',
+    target: 'haru',
+    format: 'json',
+    name: 'Haru-122B-A10B-Preview · BF16 (Flagship MoE)',
+    franchise: 'Higurashi AI · Full-Duplex 7.5 Hz MoE (122B / 10B active)',
+    hololiveClass: true,
+    url: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview/resolve/main/config.json`,
+    termsUrl: `${HFC}/higurashi-ai/Haru-122B-A10B-Preview`,
+    license: 'Apache-2.0',
+    credit: 'higurashi-ai',
+    description:
+      'Full bfloat16 101-shard checkpoint (~250 GB VRAM multi-GPU / B300) via vLLM-Omni or SGLang-Omni (preview)',
+    sizeLabel: '~250 GB (101 shards)',
+    sampleRate: 24000,
+  },
+  {
+    id: 'Haru_4B',
+    kind: 'voice',
+    target: 'haru',
+    format: 'safetensors',
+    name: 'Haru-4B · Full-Duplex Dialogue',
+    franchise: 'Higurashi AI · Full-Duplex 7.5 Hz Dense (4B)',
+    hololiveClass: true,
+    url: `${HFC}/higurashi-ai/Haru-4B/resolve/main/model.safetensors`,
+    termsUrl: `${HFC}/higurashi-ai/Haru-4B`,
+    license: 'Apache-2.0',
+    credit: 'higurashi-ai',
+    description:
+      'Lightweight 4B full-duplex 7.5 Hz spoken dialogue + zero-shot voice cloning (~12 GB NVIDIA GPU or Apple Silicon MLX)',
+    sizeLabel: '9.8 GB (safetensors)',
+    sampleRate: 24000,
+    companions: [
+      {
+        label: 'config .json',
+        url: `${HFC}/higurashi-ai/Haru-4B/resolve/main/config.json`,
+        format: 'json',
+      },
+      {
+        label: 'tokenizer .json',
+        url: `${HFC}/higurashi-ai/Haru-4B/resolve/main/tokenizer.json`,
+        format: 'json',
+      },
+      {
+        label: 'tokenizer_config .json',
+        url: `${HFC}/higurashi-ai/Haru-4B/resolve/main/tokenizer_config.json`,
+        format: 'json',
+      },
+    ],
+  },
+];
+
 export const FETCH_JOBS: readonly FetchJob[] = [
   ...VRM_AVATAR_JOBS,
   ...BROWSER_VOICE_JOBS,
   ...SERVER_VOICE_JOBS,
+  ...HARU_DUPLEX_JOBS,
   ...PIPER_VOICE_JOBS,
   ...SUPPORT_JOBS,
 ];
@@ -840,6 +1011,13 @@ export const MODEL_FAMILIES: readonly ModelFamily[] = [
     count: () => SERVER_VOICE_JOBS.length,
   },
   {
+    id: 'full-duplex',
+    label: 'Full-Duplex Speech (Haru)',
+    kind: 'voice',
+    description: 'Haru-122B-A10B-Preview & Haru-4B 7.5 Hz full-duplex dialogue + zero-shot voice cloning.',
+    count: () => HARU_DUPLEX_JOBS.length,
+  },
+  {
     id: 'tts',
     label: 'Neural TTS Voices',
     kind: 'voice',
@@ -855,7 +1033,13 @@ export const MODEL_FAMILIES: readonly ModelFamily[] = [
   },
 ];
 
-export type VoiceModelCategory = 'hololive-class' | 'anime-rvc' | 'official-character' | 'tts' | 'support';
+export type VoiceModelCategory =
+  | 'hololive-class'
+  | 'anime-rvc'
+  | 'official-character'
+  | 'full-duplex'
+  | 'tts'
+  | 'support';
 
 export interface VoiceModelCategoryMeta {
   id: VoiceModelCategory;
@@ -864,6 +1048,12 @@ export interface VoiceModelCategoryMeta {
 }
 
 export const VOICE_MODEL_CATEGORIES: readonly VoiceModelCategoryMeta[] = [
+  {
+    id: 'full-duplex',
+    label: 'Full-Duplex Speech (Haru-122B)',
+    blurb:
+      'Haru-122B-A10B-Preview (MoE 122B/10B active) & Haru-4B — listen and speak at 7.5 Hz with zero-shot voice cloning (Apache-2.0).',
+  },
   {
     id: 'hololive-class',
     label: 'Hololive-Class Stream Voices',
@@ -893,6 +1083,7 @@ export const VOICE_MODEL_CATEGORIES: readonly VoiceModelCategoryMeta[] = [
 
 export function categorizeVoiceJob(job: FetchJob): VoiceModelCategory {
   if (job.kind === 'support') return 'support';
+  if (job.target === 'haru') return 'full-duplex';
   if (job.id.startsWith('piper-')) return 'tts';
   if (job.id.startsWith('JVNV') || job.id.endsWith('_o') || job.id === 'Tsukuyomi-chan_o') {
     return 'official-character';
@@ -942,6 +1133,7 @@ export function queryFetchJobs(query: FetchCatalogQuery = {}): FetchJob[] {
     if (family && job.kind !== family.kind) return false;
     if (family?.id === 'rvc-browser' && !(job.kind === 'voice' && job.id.endsWith('_o'))) return false;
     if (family?.id === 'rvc-server' && !(job.kind === 'voice' && job.target === 'server')) return false;
+    if (family?.id === 'full-duplex' && job.target !== 'haru') return false;
     if (family?.id === 'tts' && !job.id.startsWith('piper-')) return false;
     if (family?.id === 'vrm' && job.kind !== 'avatar') return false;
     if (query.category && categorizeVoiceJob(job) !== query.category) return false;
@@ -958,6 +1150,7 @@ export function getFetchJobById(id: string): FetchJob | undefined {
 /** All voice models grouped by their Voice Deck category. */
 export function groupVoiceModelsByCategory(): Record<VoiceModelCategory, FetchJob[]> {
   const groups: Record<VoiceModelCategory, FetchJob[]> = {
+    'full-duplex': [],
     'hololive-class': [],
     'anime-rvc': [],
     'official-character': [],
@@ -977,6 +1170,7 @@ export interface CatalogSummary {
   hololiveClass: number;
   browserVoiceModels: number;
   serverVoiceModels: number;
+  fullDuplexModels: number;
   ttsVoices: number;
   supportGraphs: number;
   total: number;
@@ -992,6 +1186,7 @@ export function summarizeCatalog(): CatalogSummary {
     hololiveClass: FETCH_JOBS.filter((j) => j.hololiveClass).length,
     browserVoiceModels: FETCH_JOBS.filter((j) => j.kind === 'voice' && j.target === 'browser').length,
     serverVoiceModels: FETCH_JOBS.filter((j) => j.kind === 'voice' && j.target === 'server').length,
+    fullDuplexModels: FETCH_JOBS.filter((j) => j.target === 'haru').length,
     ttsVoices: FETCH_JOBS.filter((j) => j.id.startsWith('piper-')).length,
     supportGraphs: FETCH_JOBS.filter((j) => j.kind === 'support').length,
     total: FETCH_JOBS.length,

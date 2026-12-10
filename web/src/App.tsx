@@ -96,7 +96,7 @@ import { WebcamPreview } from './components/WebcamPreview';
 import { AvatarPanel } from './components/AvatarPanel';
 import { PersonasPanel } from './components/PersonasPanel';
 import { ModelHubPanel } from './components/ModelHubPanel';
-import { VoicePanel } from './components/VoicePanel';
+import { VoicePanel, type HaruLaunchRequest } from './components/VoicePanel';
 import { StreamGuideModal } from './components/StreamGuideModal';
 import {
   AlertTriangleIcon,
@@ -307,6 +307,7 @@ function App() {
 
   const [theme, setTheme] = useState<Theme>('dark');
   const [viewMode, setViewMode] = useState<ViewMode>('studio');
+  const [haruLaunchRequest, setHaruLaunchRequest] = useState<HaruLaunchRequest | null>(null);
   const [leftTab, setLeftTab] = useState<LeftTabId>('cast');
   const [avatarMode, setAvatarMode] = useState<AvatarMode>(urlConfig.avatarPreset ? 'png' : 'live2d');
   const [appearance, setAppearance] = useState<AvatarAppearance>(
@@ -2400,6 +2401,10 @@ function App() {
                     voice.selectOnnxModel(modelId);
                     setViewMode('voice');
                   }}
+                  onOpenHaru={(catalogId) => {
+                    setHaruLaunchRequest((prev) => ({ catalogId, seq: (prev?.seq ?? 0) + 1 }));
+                    setViewMode('voice');
+                  }}
                 />
               )}
 
@@ -3133,6 +3138,7 @@ function App() {
                   activePersona={activePersonaId ? activePersona : null}
                   lipSyncLabel={audioLipSync.usingExternal ? 'Synced -> Avatar' : audioLipSync.sourceLabel}
                   lipSyncSynced={audioLipSync.usingExternal}
+                  haruLaunchRequest={haruLaunchRequest}
                   onTtsMouthLevel={(lvl) => {
                     ttsMouthRef.current = lvl;
                   }}
@@ -3425,6 +3431,7 @@ function App() {
                 activePersona={activePersonaId ? activePersona : null}
                 lipSyncLabel={audioLipSync.usingExternal ? 'Synced' : audioLipSync.sourceLabel}
                 lipSyncSynced={audioLipSync.usingExternal}
+                haruLaunchRequest={haruLaunchRequest}
                 onOpenExpanded={() => setViewMode('voice')}
                 onTtsMouthLevel={(lvl) => {
                   ttsMouthRef.current = lvl;

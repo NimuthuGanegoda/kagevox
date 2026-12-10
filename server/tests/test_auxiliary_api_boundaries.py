@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from restapi import MMVC_Rest_FishSpeech as fish
+from restapi import MMVC_Rest_Haru as haru
 from restapi import MMVC_Rest_LocalModels as models
 
 
@@ -74,3 +75,24 @@ def test_reference_sidecar_does_not_read_a_symlink(tmp_path):
     private.write_text('private transcript')
     audio.with_suffix('.txt').symlink_to(private)
     assert fish._infer_name_and_transcript(audio) == ('voice', '')
+
+
+def test_haru_url_rejects_arbitrary_remote_targets(monkeypatch):
+    monkeypatch.setattr(haru, 'DEFAULT_HARU_URL', 'http://127.0.0.1:8998')
+    for url in ('https://example.com', 'http://169.254.169.254', 'http://localhost.evil.test', 'file:///etc/passwd'):
+        with pytest.raises(HTTPException) as error:
+            haru._normalize_local_haru_url(url)
+        assert error.value.status_code == 400
+
+
+def test_haru_url_and_session_id_validation(monkeypatch):
+    monkeypatch.setattr(haru, 'DEFAULT_HARU_URL', 'https://haru.example.com')
+    for url in ('http://127.0.0.1:8998', 'http://localhost:8998', 'http://[::1]:8998', 'https://haru.example.com'):
+        assert haru._normalize_local_haru_url(url) == url
+    with pytest.raises(HTTPException):
+        haru._normalize_local_haru_url('https://haru.example.com/other')
+    assert haru._validate_haru_session_id('abc_123-XYZ') == 'abc_123-XYZ'
+    for bad_id in ('', '../escape', 'id&extra=1', 'a b', 'x' * 129):
+        with pytest.raises(HTTPException) as error:
+            haru._validate_haru_session_id(bad_id)
+        assert error.value.status_code == 400

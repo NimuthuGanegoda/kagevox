@@ -16,8 +16,8 @@
  *   --list                Print the catalog and exit
  *   --id <modelId>        Fetch one model (repeatable)
  *   --kind <avatar|voice|support>
- *   --target <browser|server>
- *   --category <hololive-class|anime-rvc|official-character|tts|support>
+ *   --target <browser|server|haru>
+ *   --category <full-duplex|hololive-class|anime-rvc|official-character|tts|support>
  *   --hololive-class      Only Hololive-class stream assets
  *   --search <text>       Free-text filter
  *   --out <dir>           Output directory (default: models)
@@ -116,6 +116,7 @@ async function loadCatalog() {
 
   const categorizeVoiceJob = (job) => {
     if (job.kind === 'support') return 'support';
+    if (job.target === 'haru') return 'full-duplex';
     if (job.id.startsWith('piper-')) return 'tts';
     if (job.id.startsWith('JVNV') || job.id.endsWith('_o') || job.id === 'Tsukuyomi-chan_o') {
       return 'official-character';
@@ -143,6 +144,7 @@ async function loadCatalog() {
       if (family && job.kind !== family.kind) return false;
       if (query.family === 'rvc-browser' && !(job.kind === 'voice' && job.target === 'browser')) return false;
       if (query.family === 'rvc-server' && !(job.kind === 'voice' && job.target === 'server')) return false;
+      if (query.family === 'full-duplex' && job.target !== 'haru') return false;
       if (query.family === 'tts' && !job.id.startsWith('piper-')) return false;
       if (query.family === 'vrm' && job.kind !== 'avatar') return false;
       if (query.category && categorizeVoiceJob(job) !== query.category) return false;
@@ -162,6 +164,7 @@ async function loadCatalog() {
       (j) => j.kind === 'voice' && j.target === 'browser' && !j.id.startsWith('piper-'),
     ).length,
     serverVoiceModels: FETCH_JOBS.filter((j) => j.kind === 'voice' && j.target === 'server').length,
+    fullDuplexModels: FETCH_JOBS.filter((j) => j.target === 'haru').length,
     ttsVoices: FETCH_JOBS.filter((j) => j.id.startsWith('piper-')).length,
     supportGraphs: FETCH_JOBS.filter((j) => j.kind === 'support').length,
     total: FETCH_JOBS.length,
@@ -333,7 +336,13 @@ async function download(url, dest) {
 }
 
 const human = (bytes) =>
-  bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${bytes} B`;
+  bytes >= 1073741824
+    ? `${(bytes / 1073741824).toFixed(2)} GB`
+    : bytes >= 1048576
+      ? `${(bytes / 1048576).toFixed(1)} MB`
+      : bytes >= 1024
+        ? `${(bytes / 1024).toFixed(0)} KB`
+        : `${bytes} B`;
 
 // ---------------------------------------------------------------------------
 // Help
@@ -351,8 +360,8 @@ OPTIONS
   --list                 List the selected models instead of downloading.
   --id <id>              Fetch one model by id (repeatable).
   --kind <avatar|voice|support>
-  --target <browser|server>
-  --category <hololive-class|anime-rvc|official-character|tts|support>
+  --target <browser|server|haru>
+  --category <full-duplex|hololive-class|anime-rvc|official-character|tts|support>
   --hololive-class       Only Hololive-class entries.
   --search <text>        Match name / franchise / credit / description.
   --out <dir>            Destination directory (default: models).
@@ -361,7 +370,7 @@ OPTIONS
   -h, --help             Show this help.
 
 OUTPUT
-  models/vrm/<name>.vrm, models/voice/<name>, models/support/<name>
+  models/vrm/<name>.vrm, models/voice/<name>, models/haru/<id>/<name>, models/support/<name>
 
 EXAMPLES
   node scripts/fetch_models.mjs --list
@@ -416,12 +425,12 @@ if (opts.list) {
   } else {
     console.log(
       `\nKageVox model catalog — ${summary.avatars} avatars · ${summary.voiceModels} voice models ` +
-        `(${summary.hololiveClass} Hololive-class) · ${summary.ttsVoices} TTS · ${summary.supportGraphs} helper graphs\n`,
+        `(${summary.hololiveClass} Hololive-class · ${summary.fullDuplexModels} Haru full-duplex) · ${summary.ttsVoices} TTS · ${summary.supportGraphs} helper graphs\n`,
     );
     for (const job of jobs) {
-      const target = job.target === 'server' ? ' [server]' : '';
+      const target = job.target === 'server' ? ' [server]' : job.target === 'haru' ? ' [haru]' : '';
       console.log(
-        `  ${job.kind.padEnd(7)} ${job.id.padEnd(24)} ${job.sizeLabel.padEnd(18)}${target} ${job.name}`,
+        `  ${job.kind.padEnd(7)} ${job.id.padEnd(36)} ${job.sizeLabel.padEnd(20)}${target} ${job.name}`,
       );
     }
     console.log('');
@@ -468,7 +477,7 @@ for (const job of jobs) {
     continue;
   }
 
-  const kindDir = job.kind === 'avatar' ? 'vrm' : job.kind;
+  const kindDir = job.kind === 'avatar' ? 'vrm' : job.target === 'haru' ? join('haru', job.id) : job.kind;
   try {
     const primaryName = job.url.split('/').pop() ?? job.id;
     const dest = join(ROOT, opts.out, kindDir, primaryName);

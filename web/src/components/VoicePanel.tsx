@@ -8,6 +8,11 @@ import { HololiveTtsSection } from './HololiveTtsSection';
 import { PlayIcon, ServerIcon, StopSquareIcon, VolumeIcon, WaveIcon } from './Icons';
 import { Oscilloscope } from './Oscilloscope';
 
+export interface HaruLaunchRequest {
+  catalogId: string;
+  seq: number;
+}
+
 interface VoicePanelProps {
   voice: VoiceStudioApi;
   variant?: 'compact' | 'expanded';
@@ -15,6 +20,7 @@ interface VoicePanelProps {
   activePersona?: CharacterPersona | null;
   lipSyncLabel?: string;
   lipSyncSynced?: boolean;
+  haruLaunchRequest?: HaruLaunchRequest | null;
   onOpenExpanded?: () => void;
   onTtsMouthLevel?: (level01: number) => void;
   onCompanionEmotion?: (emotion: CompanionEmotion) => void;
@@ -27,6 +33,7 @@ function AdvancedVoicePanel({
   activePersona,
   lipSyncLabel,
   lipSyncSynced,
+  haruLaunchRequest,
   onOpenExpanded,
   onTtsMouthLevel,
   onCompanionEmotion,
@@ -1245,6 +1252,7 @@ function AdvancedVoicePanel({
         serverUrl={voice.serverUrl}
         accessToken={voice.accessToken}
         serverConnected={Boolean(voice.serverInfo)}
+        haruLaunchRequest={haruLaunchRequest}
         onMouthLevel={onTtsMouthLevel}
         onEmotion={onCompanionEmotion}
       />
@@ -1253,5 +1261,11 @@ function AdvancedVoicePanel({
 }
 
 export function VoicePanel(props: VoicePanelProps) {
-  return <FocusedVoicePanel voice={props.voice} advanced={<AdvancedVoicePanel {...props} />} />;
+  return (
+    <FocusedVoicePanel
+      voice={props.voice}
+      forceOpenAdvancedSeq={props.haruLaunchRequest?.seq ?? 0}
+      advanced={<AdvancedVoicePanel {...props} />}
+    />
+  );
 }

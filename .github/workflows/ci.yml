@@ -36,7 +36,7 @@ jobs:
       - run: python -m pip install -r server/requirements-dev.txt
       - run: python -m pytest server/tests -q
       - name: Shell syntax
-        run: bash -n start_kagevox.sh start_local.sh start_docker.sh server/initialize.sh docker_vcclient/setup.sh docker_vcclient/exec.sh desktop/install_reqs.sh desktop/run_web_output.sh desktop/start_launcher.sh
+        run: bash -n start_kagevox.sh start_local.sh start_docker.sh start_fish_speech.sh start_haru.sh server/initialize.sh docker_vcclient/setup.sh docker_vcclient/exec.sh desktop/install_reqs.sh desktop/run_web_output.sh desktop/start_launcher.sh
 
   vtuber-desktop:
     runs-on: ubuntu-latest

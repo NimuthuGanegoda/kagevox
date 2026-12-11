@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import ipaddress
 import json
 import os
 import re
@@ -15,6 +14,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
+
+from mods.auth import is_loopback_host
 
 AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".opus"}
 DEFAULT_FISH_SPEECH_URL = os.environ.get("KAGEVOX_FISH_SPEECH_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -111,7 +112,6 @@ def scan_voice_references() -> tuple[list[dict], dict[str, Path], list[str]]:
                     "filename": child.name,
                     "suggestedText": suggested_text,
                     "sizeBytes": size_bytes,
-                    "sourceDir": base.name,
                 }
             )
     return entries, lookup, [str(d) for d in scanned_dirs]
@@ -127,14 +127,13 @@ def _normalize_local_fish_url(raw_url: Optional[str]) -> str:
                 or (parsed.port is not None and not 1 <= parsed.port <= 65535)):
             raise ValueError("invalid base URL")
         host = parsed.hostname.lower().rstrip(".")
-        try:
-            loopback = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            loopback = host == "localhost"
+        # A caller may choose local engines only when the host is *verified* to be
+        # loopback (all DNS answers resolve to loopback), so rebinding names such as
+        # `localhost.evil.test` cannot forward local reference audio to a remote host.
+        # Remote engines require explicit server-side configuration.
+        loopback = is_loopback_host(host)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid Fish Speech server base URL.") from exc
-    # A caller may choose local engines. Remote engines require explicit server-side
-    # configuration so a client cannot forward local reference audio to any host.
     configured = DEFAULT_FISH_SPEECH_URL.strip().rstrip("/")
     if not loopback and url != configured:
         raise HTTPException(
@@ -170,14 +169,13 @@ class MMVC_Rest_FishSpeech:
         self.router.add_api_route("/api/fish-speech/tts", self.synthesize_tts, methods=["POST"])
 
     def list_references(self, fishSpeechUrl: Optional[str] = None):
-        entries, _, scanned = scan_voice_references()
+        entries, _, _ = scan_voice_references()
         target = _normalize_local_fish_url(fishSpeechUrl)
         return {
             "status": "OK",
             "fishSpeechUrl": target,
             "fishSpeechOnline": _check_fish_health(target),
             "references": entries,
-            "scannedDirs": scanned,
         }
 
     def synthesize_tts(self, body: FishSpeechTtsBody):

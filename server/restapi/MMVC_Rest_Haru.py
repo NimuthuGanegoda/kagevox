@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import ipaddress
 import json
 import os
 import re
@@ -13,6 +12,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from mods.auth import is_loopback_host
 from restapi.MMVC_Rest_FishSpeech import scan_voice_references
 
 DEFAULT_HARU_URL = os.environ.get("KAGEVOX_HARU_URL", "http://127.0.0.1:8998").rstrip("/")
@@ -35,10 +35,9 @@ def _normalize_local_haru_url(raw_url: Optional[str]) -> str:
         ):
             raise ValueError("invalid base URL")
         host = parsed.hostname.lower().rstrip(".")
-        try:
-            loopback = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            loopback = host == "localhost"
+        # Only hosts verified to resolve entirely to loopback addresses may be
+        # selected by callers; remote engines require explicit server-side config.
+        loopback = is_loopback_host(host)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid Haru server base URL.") from exc
 
@@ -147,7 +146,7 @@ class MMVC_Rest_Haru:
 
     def get_status(self, haruUrl: Optional[str] = None):
         target = _normalize_local_haru_url(haruUrl)
-        entries, _, scanned = scan_voice_references()
+        entries, _, _ = scan_voice_references()
         ready_payload = _http_get_json(f"{target}/api/ready", timeout=2.5)
         online = ready_payload is not None
         ready = bool(ready_payload.get("ready")) if ready_payload else False
@@ -166,7 +165,6 @@ class MMVC_Rest_Haru:
             "config": config_payload,
             "webrtcConfig": webrtc_payload,
             "references": entries,
-            "scannedDirs": scanned,
         }
 
     def upload_reference(self, body: HaruReferenceBody):

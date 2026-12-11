@@ -1,17 +1,38 @@
 from http.cookies import SimpleCookie
 import hmac
 import ipaddress
+import socket
 
 COOKIE_NAME = "vcclient_token"
 
 
 def is_loopback_host(host: str) -> bool:
-    if host.lower() in ("localhost", "localhost.localdomain"):
-        return True
-    try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
-    except ValueError:
+    """True only for names/IPs that are guaranteed to resolve to the local machine.
+
+    Hostnames are accepted only when every address they resolve to is a loopback
+    address, so DNS-rebinding style names (e.g. `localhost.evil.test` pointing at
+    an attacker or cloud-metadata IP) are rejected instead of trusted by name.
+    """
+    cleaned = (host or "").strip().lower().rstrip(".")
+    if not cleaned:
         return False
+    try:
+        return ipaddress.ip_address(cleaned.strip("[]")).is_loopback
+    except ValueError:
+        pass
+    if cleaned in ("localhost", "localhost.localdomain"):
+        return True
+    # Resolve the name and require every returned address to be loopback.
+    # On resolution failure treat the host as non-loopback (fail closed).
+    port = "0"
+    try:
+        for info in socket.getaddrinfo(cleaned, port, proto=socket.IPPROTO_TCP):
+            address = info[4][0]
+            if not ipaddress.ip_address(address.split("%")[0]).is_loopback:
+                return False
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def token_from_headers(headers) -> str | None:

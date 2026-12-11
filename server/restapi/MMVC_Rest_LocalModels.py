@@ -138,7 +138,6 @@ def scan_local_models() -> tuple[list[dict], dict[str, tuple[Path, LocalModelKin
                     "filename": child.name,
                     "kind": kind,
                     "sizeBytes": size_bytes,
-                    "sourceDir": base.name,
                 }
             )
 
@@ -162,8 +161,8 @@ class MMVC_Rest_LocalModels:
         self.router.add_api_route("/api/local-models/{model_id}/download", self.download_model, methods=["GET"])
 
     def list_models(self):
-        entries, _, scanned = scan_local_models()
-        return {"status": "OK", "models": entries, "scannedDirs": scanned}
+        entries, _, _ = scan_local_models()
+        return {"status": "OK", "models": entries}
 
     def download_model(self, model_id: str):
         _, lookup, _ = scan_local_models()

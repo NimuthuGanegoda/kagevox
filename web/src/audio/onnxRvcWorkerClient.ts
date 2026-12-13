@@ -12,11 +12,13 @@ export class BrowserOnnxRvcWorkerClient {
   private modelKey = "";
   private modelInfo = { sampleRate: 40000, embChannels: 768, isHalf: false };
   private lowMemoryMode = false;
+  private forceWasm = false;
   private closed = false;
   private disposed = false;
   private pending = new Set<(error: Error) => void>();
 
-  constructor() {
+  constructor(forceWasm = false) {
+    this.forceWasm = forceWasm;
     this.spawnWorker();
   }
 
@@ -39,6 +41,11 @@ export class BrowserOnnxRvcWorkerClient {
     this.contentVec = false;
     this.crepe = false;
     this.modelKey = "";
+    if (this.forceWasm) {
+      void this.call(() => this.remote.setForceWasm(true)).catch((error) =>
+        this.fail(error),
+      );
+    }
   }
 
   private fail(error: Error): void {

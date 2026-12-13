@@ -119,7 +119,7 @@ export function FocusedVoicePanel({ voice, advanced, forceOpenAdvancedSeq = 0 }:
             }}
           >
             <option value="browser">Microphone effects · Instant AudioWorklet</option>
-            <option value="onnx">Neural voice · WebGPU / CPU (~234 MB first use)</option>
+            <option value="onnx">Neural voice · WebGPU / CPU (~234–414 MB first use)</option>
           </select>
         </label>
         {neural ? (
@@ -152,7 +152,7 @@ export function FocusedVoicePanel({ voice, advanced, forceOpenAdvancedSeq = 0 }:
             </label>
             <p className="studio-footnote">
               Voice names identify the source model, not the avatar. First use
-              downloads ~234 MB, cached in your browser. “Inference tested”
+              downloads ~234 MB on WebGPU or ~414 MB on CPU, cached in your browser. “Inference tested”
               means non-silent output was verified; perceived voice quality is
               not certified.
             </p>

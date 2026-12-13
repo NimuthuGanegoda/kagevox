@@ -25,6 +25,7 @@ import {
   OnnxVoiceModel,
   PitchMethod,
 } from '../audio/onnxRvcEngine';
+import { isWebGpuRuntimeError } from '../audio/onnxSession';
 import {
   AudioSourceKind,
   BrowserVoiceEngine,
@@ -197,7 +198,7 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
   const [onnxPitchMethod, setOnnxPitchMethod] = useState<PitchMethod>('yin');
   const [onnxTune, setOnnxTune] = useState<number>(options?.initialOnnxTune ?? 10);
   const [onnxStatus, setOnnxStatus] = useState<string>(
-    'First use downloads ~234 MB (ContentVec FP16 + voice, cached once). WebGPU streams live; CPU uses phrase mode automatically.',
+    'First use downloads the neural encoder and voice (~234 MB on WebGPU, ~414 MB on CPU, cached once). WebGPU streams live; CPU uses phrase mode automatically.',
   );
   const [onnxBusy, setOnnxBusy] = useState<boolean>(false);
   const [onnxProgress, setOnnxProgress] = useState<OnnxLoadProgress | null>(null);
@@ -1239,6 +1240,14 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
         });
         let onnxEngine: BrowserOnnxRvcWorkerClient;
         let warmupMs = 0;
+        const runWarmup = async (engine: BrowserOnnxRvcWorkerClient): Promise<number> => {
+          const warmupT0 = performance.now();
+          await engine.convertMonoAudio(new Float32Array(2560 + onnxLiveHop16k), 16000, {
+            transposeSemitones: onnxTuneRef.current,
+            pitchMethod: 'yin',
+          });
+          return Math.round(performance.now() - warmupT0);
+        };
         try {
           onnxEngine = await ensureOnnxModelsReady();
           setOnnxProgress({
@@ -1248,12 +1257,26 @@ export function useVoiceStudio(options?: UseVoiceStudioOptions) {
             percent: null,
           });
           setOnnxStatus('Warming up neural model & measuring speed on this device…');
-          const warmupT0 = performance.now();
-          await onnxEngine.convertMonoAudio(new Float32Array(2560 + onnxLiveHop16k), 16000, {
-            transposeSemitones: onnxTuneRef.current,
-            pitchMethod: 'yin',
-          });
-          warmupMs = Math.round(performance.now() - warmupT0);
+          try {
+            warmupMs = await runWarmup(onnxEngine);
+          } catch (warmupErr) {
+            if (!isWebGpuRuntimeError(warmupErr)) throw warmupErr;
+            // WebGPU created the graph but cannot execute it on this device
+            // (e.g. an f16 Gather shader). Rebuild every graph on CPU WASM.
+            setOnnxStatus(
+              'WebGPU cannot run this voice model here — switching to CPU (WASM). This may take a moment…',
+            );
+            await onnxEngine.dispose();
+            onnxEngine = new BrowserOnnxRvcWorkerClient(true);
+            onnxEngine.setLowMemoryMode(onnxLowMemory);
+            onnxEngineRef.current = onnxEngine;
+            setContentVecReady(false);
+            setOnnxVoiceReady(false);
+            setCrepeReady(false);
+            onnxEngine = await ensureOnnxModelsReady();
+            setOnnxStatus('Warming up neural model on CPU & measuring speed…');
+            warmupMs = await runWarmup(onnxEngine);
+          }
         } finally {
           if (startToken === neuralStartToken.current) {
             setOnnxBusy(false);

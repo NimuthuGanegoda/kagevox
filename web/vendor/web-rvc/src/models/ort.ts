@@ -1,5 +1,5 @@
 // onnxruntime-web: EP selection, session creation with WebGPU -> WASM fallback, error classification (§10).
-import * as ort from 'onnxruntime-web/webgpu';
+import * as ort from 'onnxruntime-web/all';
 import { AppError, toAppError } from '../shared/errors';
 import type { Backend, BackendPref } from '../shared/types';
 

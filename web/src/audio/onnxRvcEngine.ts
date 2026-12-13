@@ -6,7 +6,7 @@
  */
 import * as ort from "onnxruntime-web/webgpu";
 import { ONNX_MODEL_CACHE_NAME, isValidOnnxBytes, onnxModelCacheKey } from "./modelCache";
-import { createBrowserSession } from "./onnxSession";
+import { createBrowserSession, canUseWebGpu } from "./onnxSession";
 import { clamp, computeAutoPitchSemitones, resampleFloat32, type InputVoiceProfile } from "./dspCore";
 
 export type OnnxVoiceModel = {
@@ -689,17 +689,27 @@ export class BrowserOnnxRvcEngine {
   private rvcIsHalf = false;
   private rvcSampleRate = 40000;
   private lowMemoryMode = false;
+  private forceWasm = false;
 
   setLowMemoryMode(enabled: boolean): void {
     this.lowMemoryMode = enabled;
   }
 
+  /** Skip WebGPU for every graph; used after the device fails at runtime. */
+  setForceWasm(enabled: boolean): void {
+    this.forceWasm = enabled;
+  }
+
   private async createSession(bytes: ArrayBuffer): Promise<ort.InferenceSession> {
-    return createBrowserSession(bytes, {
-      graphOptimizationLevel: "all",
-      enableCpuMemArena: !this.lowMemoryMode,
-      enableMemPattern: !this.lowMemoryMode,
-    });
+    return createBrowserSession(
+      bytes,
+      {
+        graphOptimizationLevel: "all",
+        enableCpuMemArena: !this.lowMemoryMode,
+        enableMemPattern: !this.lowMemoryMode,
+      },
+      this.forceWasm,
+    );
   }
 
   async ensureContentVec(
@@ -714,12 +724,17 @@ export class BrowserOnnxRvcEngine {
       await prev.release().catch(() => {});
     }
     if (typeof source === "string") {
+      // The FP16 encoder relies on ops (e.g. Pow) that the WASM provider cannot
+      // execute, so request FP32 directly whenever WebGPU is unavailable.
+      const cpuOnly = this.forceWasm || !(await canUseWebGpu());
+      const primaryUrl =
+        cpuOnly && source === CONTENTVEC_ONNX_URL ? CONTENTVEC_FP32_ONNX_URL : source;
       try {
-        const bytes = await fetchCachedModelBuffer(source, onProgress);
+        const bytes = await fetchCachedModelBuffer(primaryUrl, onProgress);
         this.contentvecSession = await this.createSession(bytes);
         return;
       } catch (err) {
-        if (source === CONTENTVEC_ONNX_URL) {
+        if (primaryUrl === CONTENTVEC_ONNX_URL) {
           const fallbackBytes = await fetchCachedModelBuffer(CONTENTVEC_FP32_ONNX_URL, onProgress);
           this.contentvecSession = await this.createSession(fallbackBytes);
           return;
